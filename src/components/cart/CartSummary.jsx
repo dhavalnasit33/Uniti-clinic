@@ -1,242 +1,193 @@
-// import React from "react";
-// import Button from "../ui/Button";
-// import { Link } from "react-router-dom";
-// import { useSelector } from "react-redux";
-// export default function CartSummary({ appliedCoupon }) {
-//   const { items = [] } = useSelector((state) => state.cart);
-//   const getDiscountedPrice = (item) => {
-//     const discount = item?.product_id?.discount_id?.value || 0;
-//     const originalPrice = item?.variant_id?.price || 0;
-//     const discountedPrice =
-//       discount > 0
-//         ? originalPrice - (originalPrice * discount) / 100
-//         : originalPrice;
-//     return { discount, originalPrice, discountedPrice };
-//   };
-//   const subtotal = items.reduce((sum, item) => {
-//     const { discountedPrice } = getDiscountedPrice(item);
-//     return sum + discountedPrice * (item.quantity || 1);
-//   }, 0);
-//   const taxes = Math.round(subtotal * 0.1);
-//   const shipping = 0;
-//   const totalBeforeCoupon = subtotal + taxes + shipping;
-//   let discountAmount = 0;
-//   if (appliedCoupon) {
-//     discountAmount =
-//       appliedCoupon.discount_type === "fixed"
-//         ? appliedCoupon.discount_value
-//         : (totalBeforeCoupon * appliedCoupon.discount_value) / 100;
-//     if (appliedCoupon.max_discount_amount) {
-//       discountAmount = Math.min(
-//         discountAmount,
-//         appliedCoupon.max_discount_amount,
-//       );
-//     }
-//   }
-//   const total = totalBeforeCoupon - discountAmount;
-//   return (
-//     <div className="w-full  rounded-[3px] py-[45px] px-[22px] light-color ">
-//       <h2 className="text-[22px] text-black mb-[50px] text-center">
-//         Subtotal
-//         <div className=" flex justify-center">
-//           <span className="theme-border-block w-[34px] h-[2px] rounded-[10px] block"></span>
-//         </div>
-//       </h2>
-//       <div className="space-y-[25px] text-light text-p mb-[50px]">
-//         <div className="flex justify-between pb-[10px] border-b border-1 light-border ">
-//           <span>Sub-Total:</span>
-//           <span>₹{Math.round(subtotal).toLocaleString("en-IN")}</span>
-//         </div>
-//         <div className="flex justify-between pb-[10px] border-b border-1 light-border">
-//           <span>Tax (10%):</span>
-//           <span>₹ {Math.round(taxes).toLocaleString("en-IN")}</span>
-//         </div>
-//         <div className="flex justify-between pb-[10px] border-b border-1 light-border">
-//           <span>Shipping-Cost:</span>
-//           <span>free</span>
-//         </div>
-//         {appliedCoupon && (
-//           <div className="flex justify-between text-green-600">
-//             <span>Coupon ({appliedCoupon.code}):</span>
-//             <span>- ₹{Math.round(discountAmount).toLocaleString("en-IN")}</span>
-//           </div>
-//         )}
-//         <div className="flex justify-between font-bold ">
-//           <span>TOTAL:</span>
-//           <span>₹{Math.round(total).toLocaleString("en-IN")}</span>
-//         </div>
-//       </div>
-
-//       <div className="text-center flex flex-col gap-[20px]">
-//         <label className="font-18  text-black leading">Order Note:</label>
-//         <textarea
-//           rows={3}
-//           className="w-full h-[114px] box-shadow  p-2 text-sm focus:ring-1 focus:ring-pink-500"
-//         />
-//       </div>
-//       <div className="text-center">
-//         <Link to="/checkout">
-//           <Button
-//             variant="common"
-//             className="min-w-auto sm:min-w-[211px] mt-[50px] uppercase"
-//           >
-//             PROCEED CHECKOUT
-//           </Button>
-//         </Link>
-//       </div>
-//     </div>
-//   );
-// }
-
-import React from "react";
-import Button from "../ui/Button";
+import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { useSelector } from "react-redux";
+import Button from "../ui/Button";
+import { useSelector, useDispatch } from "react-redux";
+import { calculateShipping } from "../../utils/shippingCalculator";
 
 export default function CartSummary({ appliedCoupon }) {
   const { items = [] } = useSelector((state) => state.cart);
-
-  // const getDiscountedPrice = (item) => {
-  //   const originalPrice = Number(item?.variant_id?.price || 0);
-  //   const offerPrice = Number(item?.variant_id?.offerprice || 0);
-
-  //   // ✅ પહેલા variant-level offer price ચેક કરો
-  //   if (offerPrice > 0 && offerPrice < originalPrice) {
-  //     return {
-  //       discount: Math.round(
-  //         ((originalPrice - offerPrice) / originalPrice) * 100,
-  //       ),
-  //       originalPrice,
-  //       discountedPrice: offerPrice,
-  //     };
-  //   }
-
-  //   const discount = item?.product_id?.discount_id?.value || 0;
-  //   const discountedPrice =
-  //     discount > 0
-  //       ? originalPrice - (originalPrice * discount) / 100
-  //       : originalPrice;
-
-  //   return { discount, originalPrice, discountedPrice };
-  // };
-
+  const settings = useSelector((state) => state.sippingcharge.data);
+  const dispatch = useDispatch();
   const getDiscountedPrice = (item) => {
-    // selected pack price first
     const originalPrice = Number(
       item?.original_price || item?.variant_id?.price || 0,
     );
-
     const offerPrice = Number(item?.price || item?.variant_id?.offerprice || 0);
-
-    // pack offer price
     if (offerPrice > 0 && offerPrice < originalPrice) {
-      return {
-        discount: Math.round(
-          ((originalPrice - offerPrice) / originalPrice) * 100,
-        ),
-        originalPrice,
-        discountedPrice: offerPrice,
-      };
+      return { originalPrice, discountedPrice: offerPrice };
     }
-
-    // fallback product discount
     const discount = item?.product_id?.discount_id?.value || 0;
-
     const discountedPrice =
       discount > 0
         ? originalPrice - (originalPrice * discount) / 100
         : originalPrice;
-
-    return {
-      discount,
-      originalPrice,
-      discountedPrice,
-    };
+    return { originalPrice, discountedPrice };
   };
+  const mrpTotal = items.reduce((sum, item) => {
+    const { originalPrice } = getDiscountedPrice(item);
+    return sum + originalPrice * (item.quantity || 1);
+  }, 0);
 
-  const subtotal = items.reduce((sum, item) => {
+  const discountedItemsTotal = items.reduce((sum, item) => {
     const { discountedPrice } = getDiscountedPrice(item);
     return sum + discountedPrice * (item.quantity || 1);
   }, 0);
-
-  const taxes = Math.round(subtotal * 0.1);
-  const shipping = 0;
-  const totalBeforeCoupon = subtotal + taxes + shipping;
-
-  let discountAmount = 0;
+  const productDiscount = mrpTotal - discountedItemsTotal;
+  let couponDiscount = 0;
   if (appliedCoupon) {
-    discountAmount =
+    couponDiscount =
       appliedCoupon.discount_type === "fixed"
         ? appliedCoupon.discount_value
-        : (totalBeforeCoupon * appliedCoupon.discount_value) / 100;
+        : (discountedItemsTotal * appliedCoupon.discount_value) / 100;
     if (appliedCoupon.max_discount_amount) {
-      discountAmount = Math.min(
-        discountAmount,
+      couponDiscount = Math.min(
+        couponDiscount,
         appliedCoupon.max_discount_amount,
       );
     }
-    // ✅ localStorage માં save કરો
     localStorage.setItem("applied_coupon", JSON.stringify(appliedCoupon));
   } else {
-    // coupon નથી તો remove કરો
     localStorage.removeItem("applied_coupon");
   }
+  const subtotal = discountedItemsTotal - couponDiscount;
+  const overrideItems = items.filter((item) => {
+    const t = item?.variant_id?.shippingChargeType;
+    return t && t !== "null";
+  });
+  const defaultItems = items.filter((item) => {
+    const t = item?.variant_id?.shippingChargeType;
+    return !t || t === "null";
+  });
+  const overrideShipping = overrideItems.reduce((sum, item) => {
+    const type = item.variant_id.shippingChargeType;
+    const qty = item.quantity || 1;
+    if (type === "free") return sum;
+    if (type === "fixed") {
+      const value = Number(item.variant_id.shippingChargeValue || 0);
+      return sum + value * qty;
+    }
+    if (type === "percentage") {
+      const { discountedPrice } = getDiscountedPrice(item);
+      const value = Number(item.variant_id.shippingChargeValue || 0);
+      return sum + Math.round((discountedPrice * qty * value) / 100);
+    }
 
-  const total = totalBeforeCoupon - discountAmount;
+    return sum;
+  }, 0);
+  const defaultSubtotal = defaultItems.reduce((sum, item) => {
+    const { discountedPrice } = getDiscountedPrice(item);
+    return sum + discountedPrice * (item.quantity || 1);
+  }, 0);
+  const totalWeight = defaultItems.reduce((sum, item) => {
+    const weight = Number(item?.variant_id?.ProductWeight || 0);
+    return sum + weight * (item.quantity || 1);
+  }, 0);
+  const defaultShippingItems = defaultItems.map((item) => {
+    const discountedPrice = getDiscountedPrice(item).discountedPrice;
+    return {
+      productId: item.product_id?._id || item.product_id,
+      subCategoryId:
+        item.product_id?.subcategory_id?._id ||
+        item.product_id?.subcategory_id ||
+        item.product_id?.category_id?._id ||
+        item.product_id?.category_id,
+      price: discountedPrice,
+      quantity: item.quantity || 1,
+      weight: Number(item?.variant_id?.ProductWeight || 0),
+    };
+  });
+  const settingsLoaded = !!settings;
+  const defaultShipping =
+    settingsLoaded && defaultShippingItems.length > 0
+      ? calculateShipping(defaultShippingItems, "prepaid", settings)
+      : 0;
+  const shippingRaw = settingsLoaded
+    ? overrideShipping + defaultShipping
+    : null;
+  const isFreeShipping = shippingRaw === 0;
+  const orderTotal = subtotal;
+  const totalSaved = productDiscount + couponDiscount;
 
   return (
-    <div className="w-full rounded-[3px] py-[45px] px-[22px] light-color">
-      <h2 className="text-[22px] text-black mb-[50px] text-center">
-        Subtotal
-        <div className="flex justify-center">
-          <span className="theme-border-block w-[34px] h-[2px] rounded-[10px] block"></span>
-        </div>
-      </h2>
-
-      <div className="space-y-[25px] text-light text-p mb-[50px]">
-        <div className="flex justify-between pb-[10px] border-b border-1 light-border">
-          <span>Sub-Total:</span>
-          <span>₹{Math.round(subtotal).toLocaleString("en-IN")}</span>
-        </div>
-        <div className="flex justify-between pb-[10px] border-b border-1 light-border">
-          <span>Tax (10%):</span>
-          <span>₹ {Math.round(taxes).toLocaleString("en-IN")}</span>
-        </div>
-        <div className="flex justify-between pb-[10px] border-b border-1 light-border">
-          <span>Shipping-Cost:</span>
-          <span>free</span>
+    <div className="bg-white rounded-[16px] border border-gray-100 shadow-sm overflow-hidden">
+      <div className="px-[20px] py-[16px] border-b border-gray-100">
+        <span className="text-[16px] font-bold text-gray-900">
+          Order Summary
+        </span>
+      </div>
+      <div className="px-[20px] py-[16px] space-y-[14px]">
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-medium text-gray-500">
+            Item Total (MRP)
+          </span>
+          <span className="text-[14px] font-semibold text-gray-900">
+            ₹{Math.round(mrpTotal).toLocaleString("en-IN")}
+          </span>
         </div>
 
-        {appliedCoupon && (
-          <div className="flex justify-between text-green-600">
-            <span>Coupon ({appliedCoupon.code}):</span>
-            <span>- ₹{Math.round(discountAmount).toLocaleString("en-IN")}</span>
+        {productDiscount > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-medium text-gray-500">
+              Product Discount
+            </span>
+            <span className="text-[14px] font-bold text-green-600">
+              −₹{Math.round(productDiscount).toLocaleString("en-IN")}
+            </span>
           </div>
         )}
-
-        <div className="flex justify-between font-bold">
-          <span>TOTAL:</span>
-          <span>₹{Math.round(total).toLocaleString("en-IN")}</span>
+        {appliedCoupon && couponDiscount > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-medium text-gray-500">
+              Coupon ({appliedCoupon.code})
+            </span>
+            <span className="text-[14px] font-bold text-green-600">
+              −₹{Math.round(couponDiscount).toLocaleString("en-IN")}
+            </span>
+          </div>
+        )}
+        <div className="border-t border-gray-100" />
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-bold text-gray-800">Subtotal</span>
+          <span className="text-[14px] font-bold text-gray-900">
+            ₹{Math.round(subtotal).toLocaleString("en-IN")}
+          </span>
         </div>
-      </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-medium text-gray-500">
+            Shipping
+          </span>
+          {!settingsLoaded ? (
+            <span className="text-[12px] font-medium text-gray-400 italic">
+              Calculating...
+            </span>
+          ) : isFreeShipping ? (
+            <span className="text-[12px] font-bold text-green-600 bg-green-50 border border-green-200 rounded-[4px] px-[8px] py-[2px] tracking-wide">
+              FREE
+            </span>
+          ) : (
+            <span className="text-gray-500 bg-gray-50 uppercase text-[10px] font-bold tracking-widest px-2.5 py-1 rounded-lg">
+              Calculated at Checkout
+            </span>
+          )}
+        </div>
 
-      <div className="text-center flex flex-col gap-[20px]">
-        <label className="font-18 text-black leading">Order Note:</label>
-        <textarea
-          rows={3}
-          className="w-full h-[114px] box-shadow p-2 text-sm focus:ring-1 focus:ring-pink-500"
-        />
-      </div>
+        <div className="border-t border-gray-100" />
 
-      <div className="text-center">
-        <Link to="/checkout">
-          <Button
-            variant="common"
-            className="min-w-auto sm:min-w-[211px] mt-[50px] uppercase"
-          >
-            PROCEED CHECKOUT
-          </Button>
-        </Link>
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-[2px]">
+              Order Total
+            </p>
+            <span className="text-[22px] font-bold text-gray-900">
+              ₹{Math.round(orderTotal).toLocaleString("en-IN")}
+            </span>
+          </div>
+          {totalSaved > 0 && (
+            <span className="text-[12px] font-bold text-white bg-green-500 rounded-[6px] px-[10px] py-[5px]">
+              SAVE ₹{Math.round(totalSaved).toLocaleString("en-IN")}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

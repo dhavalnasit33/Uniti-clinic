@@ -1,24 +1,22 @@
 import { useState, useRef, useEffect } from "react";
-import { FiFacebook } from "react-icons/fi";
-import { TfiTwitter, TfiEmail } from "react-icons/tfi";
 import {
-  FaInstagram,
-  FaLinkedin,
-  FaPaperPlane,
-  FaPinterest,
-  FaTiktok,
-  FaYoutube,
-} from "react-icons/fa";
-import { BsTelephone } from "react-icons/bs";
-import { MapPin } from "lucide-react";
-import visaImg from "../../assets/visa.png";
-import mastercardImg from "../../assets/mastercard.png";
-import discoverImg from "../../assets/discover.png";
-import paypalImg from "../../assets/paypal.png";
+  Facebook,
+  Twitter,
+  Mail,
+  Phone,
+  MapPin,
+  Instagram,
+  Youtube,
+  Send,
+} from "lucide-react";
+import visaImg from "../../assets/visa.webp";
+import mastercardImg from "../../assets/mastercard.webp";
+import discoverImg from "../../assets/discover.webp";
+import paypalImg from "../../assets/paypal.webp";
 import Row from "../ui/Row";
 import Section from "../ui/Section";
-import { Link } from "react-router-dom";
-import mylogo from "../../assets/my_logo.png";
+import { Link, useLocation } from "react-router-dom";
+import mylogo from "../../assets/logo.webp";
 import { fetchFooter } from "../../features/footer/footerThunk";
 import { createEmails } from "../../features/emails/emailsThunk";
 import { toast } from "react-hot-toast";
@@ -26,19 +24,20 @@ import { toast } from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 const getSocialIcon = (platform) => {
   const p = platform?.toLowerCase();
-  if (p?.includes("facebook")) return { icon: FiFacebook, color: "#1877F2" };
-  if (p?.includes("instagram")) return { icon: FaInstagram, color: "#E1306C" };
-  if (p?.includes("youtube")) return { icon: FaYoutube, color: "#FF0000" };
+  if (p?.includes("facebook")) return { icon: Facebook };
+  if (p?.includes("instagram")) return { icon: Instagram };
+  if (p?.includes("youtube")) return { icon: Youtube };
   if (p?.includes("twitter") || p?.includes("x"))
-    return { icon: TfiTwitter, color: "#1DA1F2" };
-  if (p?.includes("linkedin")) return { icon: FaLinkedin, color: "#0A66C2" };
-  if (p?.includes("tiktok")) return { icon: FaTiktok, color: "#000000" };
-  if (p?.includes("pinterest")) return { icon: FaPinterest, color: "#E60023" };
-  return { icon: FiFacebook, color: "#555" };
+    return { icon: Twitter, color: "#1DA1F2" };
+  return { icon: Facebook, color: "#555" };
 };
 
 export default function Footer() {
   const dispatch = useDispatch();
+  const location = useLocation();
+  const isConsultationPage = location.pathname === "/consultation";
+
+
   const { footers = [], loading } = useSelector((state) => state.footer);
   const { info: storeInfo } = useSelector((state) => state.store);
   const socialLinks = storeInfo?.social_links || [];
@@ -49,14 +48,10 @@ export default function Footer() {
     error,
   } = useSelector((state) => state.emails);
   const contentRef = useRef(null);
-  const contactEmail = storeInfo?.email || "info@gmail.com";
-  const contactPhone = storeInfo?.phone || "+1 [155] 000-01000";
-  const footertext =
-    storeInfo?.theme?.footerText ||
-    "Become a MYcra member and get 10% off your next purchase!";
-  const copyright =
-    storeInfo?.theme?.copyrightText ||
-    "2026 MYcra Fashion Ltd. All Rights Reserved";
+  const contactEmail = storeInfo?.email;
+  const contactPhone = storeInfo?.phone;
+  const footertext = storeInfo?.theme?.footerText;
+  const copyright = storeInfo?.theme?.copyrightText;
   const contactAddress =
     [
       storeInfo?.address?.street,
@@ -66,7 +61,10 @@ export default function Footer() {
       storeInfo?.address?.zip_code,
     ]
       .filter(Boolean)
-      .join(", ") || "215, Dhara Arcade near Lajamani Chowk, Surat";
+      .join(", ") ||
+    "unity clinic shop no 10 11 ground floor dhara arcade mahadev chowk mota varcha, surat , Gujarat, Surat, 394101";
+
+  const mapUrl = `https://www.google.com/maps/place/dhara+arcade,+Mota+Varachha,+Surat,+Gujarat+394101/@21.2372365,72.8829878,17z/data=!4m6!3m5!1s0x3be04f44e00969b3:0xf68c5249f9bae7a0!8m2!3d21.2372315!4d72.8855627!16s%2Fg%2F11mcy366_c?entry=tts&g_ep=EgoyMDI2MDYwMy4xIPu8ASoASAFQAw%3D%3D&skid=9d659e00-16c5-4aae-9a86-456ffa3c5d33`;
 
   useEffect(() => {
     dispatch(fetchFooter({ isPublic: true }));
@@ -100,11 +98,11 @@ export default function Footer() {
 
   const navigationLinks = reversedFooters
     .filter((item) => item.status === "active")
-    .slice(0, 4);
+    .slice(0, 5);
 
   const supportLinks = reversedFooters
     .filter((item) => item.status === "active")
-    .slice(4, 9);
+    .slice(5, 10);
 
   const BASE = process.env.REACT_APP_API_URL_IMAGE;
   const dynamicLogoUrl = (() => {
@@ -133,29 +131,46 @@ export default function Footer() {
                   className="h-auto w-[200px]"
                 />
               </Link>
-              <div className="flex items-center gap-[10px] text-sm text-black hover:ms-4">
+
+              <div className="flex items-start gap-[10px] text-sm text-black">
                 <div className="w-[20px]">
                   <MapPin className="mt-1" size={22} />
                 </div>
 
-                <p>{contactAddress}</p>
+                <a
+                  href={mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  {contactAddress}
+                </a>
               </div>
-              <div className="flex items-center gap-[10px] text-sm text-black hover:ms-4">
+
+              <div className="flex items-center gap-[10px] text-sm text-black">
                 <div className="w-[20px]">
-                  <TfiEmail className="mt-1" size={20} />
+                  <Mail className="mt-1" size={20} />
                 </div>
-                <Link
-                  to="mailto:info@gmail.com"
-                  className="underline break-words"
+
+                <a
+                  href={`mailto:${contactEmail}?subject=Contact&body`}
+                  className="hover:underline break-words"
                 >
                   {contactEmail}
-                </Link>
+                </a>
               </div>
-              <div className="flex items-center gap-[10px] text-sm text-black hover:ms-4">
+
+              <div className="flex items-center gap-[10px] text-sm text-black">
                 <div className="w-[20px]">
-                  <BsTelephone className="mt-1" size={20} />
+                  <Phone className="mt-1" size={20} />
                 </div>
-                <p>{contactPhone}</p>
+
+                <a
+                  href={`tel:${contactPhone}`}
+                  className="hover:underline"
+                >
+                  {contactPhone}
+                </a>
               </div>
             </div>
             <div>
@@ -208,7 +223,7 @@ export default function Footer() {
                     onChange={(e) => setEmailInput(e.target.value)}
                     disabled={emailLoading}
                   />
-                  <FaPaperPlane
+                  <Send
                     onClick={() => {
                       handleEmailSubmit();
                     }}
@@ -242,26 +257,20 @@ export default function Footer() {
             </div>
           </Row>
         </Section>
-        <Section className="bg-primary !py-[0px] !md:py-[0px]">
+        <Section
+          className={`bg-primary !py-[0px] !md:py-[0px] ${isConsultationPage ? "!pb-[120px] md:!pb-0" : "!pb-0"}`}
+        >
           <Row className="flex justify-between items-center py-4">
             <div className="text-white">
               <span>©</span> <span>{copyright}</span>
             </div>
             <div className="flex gap-3 justify-end items-center">
               {socialLinks.map((link, index) => {
-                const { icon: IconComponent, color } = getSocialIcon(
-                  link.platform,
-                );
+                const { icon: IconComponent } = getSocialIcon(link.platform);
                 return (
-                  <Link
-                    key={index}
-                    to={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
+                  <Link key={index} to={link.url} target="_blank">
                     <IconComponent
                       size={30}
-                      // style={{ color: color }}
                       className="transition-transform hover:scale-110 text-white"
                     />
                   </Link>

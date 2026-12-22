@@ -7,7 +7,7 @@ function Heading({ title, align = "center", className = "" }) {
     >
       <div className="w-[18px] md:w-[50px] border-t border-black"></div>
 
-      <h2 className="font-h2 !font-semibold text-black whitespace-nowrap text-wrap relative z-10 mx-5">
+      <h2 className="font-h2 text-black whitespace-nowrap text-wrap relative z-10 mx-5">
         {title}
       </h2>
 

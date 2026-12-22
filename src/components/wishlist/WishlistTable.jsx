@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Minus, Plus, Eye, Trash2 } from "lucide-react";
+import { Minus, Plus, Eye, Trash2, X, Star } from "lucide-react";
 import Button from "../ui/Button";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -15,8 +15,97 @@ import {
   createCart,
   updateCartItem,
 } from "../../features/cart/cartThunk";
-import { Toaster } from "react-hot-toast";
+import toast from "react-hot-toast";
 
+
+function ProductPopup({ item, onClose }) {
+  const navigate = useNavigate();
+
+  if (!item) return null;
+
+  const originalPrice = Number(
+    item?.original_price || item?.variant_id?.price || 0,
+  );
+
+  const offerPrice = Number(item?.price || item?.variant_id?.offerprice || 0);
+
+  const discountedPrice =
+    offerPrice > 0 && offerPrice < originalPrice ? offerPrice : originalPrice;
+
+  const discount =
+    originalPrice > discountedPrice
+      ? Math.round(((originalPrice - discountedPrice) / originalPrice) * 100)
+      : 0;
+
+  const imgSrc =
+    item.variant_id?.images?.length > 0
+      ? getImageUrl(item.variant_id.images[0])
+      : getImageUrl(item.product_id?.images?.[0]);
+
+  const handleViewFull = () => {
+    onClose();
+    navigate(`/products/${item.product_id?._id}`);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/60 z-[999] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl w-full max-w-[420px] overflow-hidden shadow-2xl relative"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onClose}
+          className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-white shadow-md flex items-center justify-center"
+        >
+          <X size={16} />
+        </button>
+
+        <div className="bg-gray-50 flex justify-center items-center py-8 px-6">
+          <img
+            src={imgSrc}
+            alt={item.product_id?.name}
+            className="w-[220px] h-[220px] object-contain hover:scale-110 transition-transform duration-500"
+          />
+        </div>
+
+        <div className="p-6">
+          <h3 className="text-[20px] font-bold text-gray-900 mb-4">
+            {item.product_id?.name}
+          </h3>
+
+          <div className="flex items-center gap-3 mb-5">
+            <span className="text-[24px] font-bold text-gray-900">
+              ₹{Math.round(discountedPrice).toLocaleString("en-IN")}
+            </span>
+
+            {originalPrice > discountedPrice && (
+              <span className="text-[15px] text-gray-400 line-through">
+                ₹{Math.round(originalPrice).toLocaleString("en-IN")}
+              </span>
+            )}
+
+            {discount > 0 && (
+              <span className="bg-green-100 text-green-700 text-[12px] font-semibold px-2 py-1 rounded-full flex items-center gap-1">
+                <Star size={12} fill="currentColor" />
+                {discount}% OFF
+              </span>
+            )}
+          </div>
+
+          <button
+            onClick={handleViewFull}
+            className="w-full bg-primary hover:bg-[#154f97] text-white font-semibold py-3 rounded-xl transition"
+          >
+            View Full Details
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 const Wishlist = ({ product }) => {
   const [quantities, setQuantities] = useState([]);
   const dispatch = useDispatch();
@@ -27,9 +116,21 @@ const Wishlist = ({ product }) => {
   const wishlistId = useSelector((state) => state.wishlist.wishlistId);
   const [selectedItems, setSelectedItems] = useState([]);
   const [addingToCart, setAddingToCart] = useState(null);
+  const [popupItem, setPopupItem] = useState(null);
 
   const increment = (index) =>
-    setQuantities((prev) => prev.map((q, i) => (i === index ? q + 1 : q)));
+    setQuantities((prev) =>
+      prev.map((q, i) => {
+        if (i === index) {
+          if (q >= 20) {
+            toast.error("Maximum 20 quantity allowed per item");
+            return q;
+          }
+          return q + 1;
+        }
+        return q;
+      })
+    );
 
   const decrement = (index) =>
     setQuantities((prev) =>
@@ -58,10 +159,10 @@ const Wishlist = ({ product }) => {
 
   const formattedItems = Array.isArray(items)
     ? items.map((item) => ({
-        ...item,
-        product: item.product_id,
-        variant: item.variant_id,
-      }))
+      ...item,
+      product: item.product_id,
+      variant: item.variant_id,
+    }))
     : [];
 
   const formatDate = (dateString) => {
@@ -76,7 +177,7 @@ const Wishlist = ({ product }) => {
 
   const handleAddToCart = async (item, index) => {
     if (!token) {
-      Toaster("Please login to add items to cart");
+      toast("Please login to add items to cart");
       navigate("/login");
       return;
     }
@@ -84,10 +185,9 @@ const Wishlist = ({ product }) => {
     const product_id = item?.product?._id;
     const variant_id = item?.variant?._id;
     const selectedQuantity = quantities[index] ?? 1;
-    console.log("Adding to cart with quantity:", selectedQuantity);
 
     if (!product_id || !variant_id) {
-      Toaster("Product or variant not found!");
+      toast("Product or variant not found!");
       return;
     }
 
@@ -95,7 +195,7 @@ const Wishlist = ({ product }) => {
 
     try {
       let cart_id = localStorage.getItem("cart_id");
-
+      toast.success("cart update sucessfully!")
       if (!cart_id || cart_id === "undefined" || cart_id === "null") {
         try {
           const cartResult = await dispatch(
@@ -104,7 +204,7 @@ const Wishlist = ({ product }) => {
           cart_id = cartResult._id;
           localStorage.setItem("cart_id", cart_id);
         } catch {
-          Toaster("Could not create cart. Please try again.");
+          toast("Could not create cart. Please try again.");
           setAddingToCart(null);
           return;
         }
@@ -121,7 +221,6 @@ const Wishlist = ({ product }) => {
 
       if (selectedQuantity > 1) {
         const cartData = await dispatch(fetchCart(cart_id)).unwrap();
-        console.log("cart after add:", cartData);
 
         const cartItems = cartData?.items || [];
         const addedItem = cartItems.find(
@@ -130,7 +229,6 @@ const Wishlist = ({ product }) => {
             ci.variant_id?._id === variant_id,
         );
 
-        console.log("found cart item:", addedItem);
 
         if (addedItem && addedItem._id) {
           await dispatch(
@@ -140,7 +238,6 @@ const Wishlist = ({ product }) => {
               quantity: selectedQuantity,
             }),
           ).unwrap();
-          console.log("quantity updated to:", selectedQuantity);
         }
       }
 
@@ -149,7 +246,7 @@ const Wishlist = ({ product }) => {
       navigate("/cart");
     } catch (err) {
       console.error("Add to cart error:", err);
-      Toaster(
+      toast(
         typeof err === "string"
           ? err
           : err?.message || "Failed to add item to cart. Please try again.",
@@ -200,12 +297,12 @@ const Wishlist = ({ product }) => {
       dispatch(bulkDeleteWishlistItems(selectedItems))
         .unwrap()
         .then(() => {
-          Toaster("Selected wishlist items deleted successfully!");
+          toast("Selected wishlist items deleted successfully!");
           setSelectedItems([]);
           dispatch(fetchWishlistByUser(userId));
         })
         .catch(() => {
-          Toaster("Bulk delete failed. Try again.");
+          toast("Bulk delete failed. Try again.");
         });
     }
   }, [selectedItems]);
@@ -230,19 +327,23 @@ const Wishlist = ({ product }) => {
                 <tr key={item._id} className="border-b light-border">
                   <td className="p-4 py-[40px] flex items-center gap-[25px] xl:gap-[40px]">
                     <img
+                      onClick={() => setPopupItem(item)}
                       src={
                         item.variant_id?.images?.length > 0
                           ? getImageUrl(item.variant_id.images[0])
                           : getImageUrl(item.product_id?.images?.[0])
                       }
                       alt={item.product_id?.name}
-                      className="w-[74px] h-[84px] p-[5px] box-shadow"
+                      className="w-[74px] h-[84px] p-[5px] box-shadow cursor-pointer"
                     />
 
                     <div className="text-p break">
-                      <h3 className=" leading-tight  line-clamp-2 ">
+                      <p
+                        onClick={() => setPopupItem(item)}
+                        className="text-[18px] font-semibold text-gray-900 hover:text-primary leading-[1.45] flex-1 cursor-pointer
+                   ">
                         {item.product?.name}
-                      </h3>
+                      </p>
                       <p>
                         SKU :{" "}
                         <span className="sec-text-color">
@@ -258,7 +359,11 @@ const Wishlist = ({ product }) => {
                         <Minus size={14} />
                       </button>
                       <span>{quantities[index]}</span>
-                      <button onClick={() => increment(index)}>
+                      <button
+                        onClick={() => increment(index)}
+                        disabled={quantities[index] >= 20}
+                        className="disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
                         <Plus size={14} />
                       </button>
                     </div>
@@ -306,6 +411,7 @@ const Wishlist = ({ product }) => {
                         <Button
                           variant="common"
                           onClick={() => handleAddToCart(item, index)}
+                          aria-label="add to cart"
                           className="!min-w-[113px] !py-[5px] !px-[8px] text-14"
                         >
                           Add To Cart
@@ -339,6 +445,7 @@ const Wishlist = ({ product }) => {
             className="bg-white p-4 rounded-[5px] box-shadow flex sm:flex-nowrap gap-[20px] items-start"
           >
             <img
+              onClick={() => setPopupItem(item)}
               src={
                 item.variant_id?.images?.length > 0
                   ? getImageUrl(item.variant_id.images[0])
@@ -349,9 +456,11 @@ const Wishlist = ({ product }) => {
             />
 
             <div className="flex-1 flex flex-col text-p">
-              <h3 className="mb-[5px] break text-14 line-clamp-2">
+              <p
+                onClick={() => setPopupItem(item)}
+                className="mb-[5px] break text-14 line-clamp-2">
                 {item.product?.name}
-              </h3>
+              </p>
               <p className="mb-[10px] text-14">
                 SKU :{" "}
                 <span className="sec-text-color">
@@ -368,8 +477,9 @@ const Wishlist = ({ product }) => {
                 </button>
                 <span>{quantities[index]}</span>
                 <button
-                  className="bg-color-100 rounded-[2px] flex items-center justify-center p-[2px] text-white"
+                  className="bg-color-100 rounded-[2px] flex items-center justify-center p-[2px] text-white disabled:opacity-30 disabled:cursor-not-allowed"
                   onClick={() => increment(index)}
+                  disabled={quantities[index] >= 20}
                 >
                   <Plus size={12} />
                 </button>
@@ -423,6 +533,9 @@ const Wishlist = ({ product }) => {
           </div>
         ))}
       </div>
+      {popupItem && (
+        <ProductPopup item={popupItem} onClose={() => setPopupItem(null)} />
+      )}
     </div>
   );
 };

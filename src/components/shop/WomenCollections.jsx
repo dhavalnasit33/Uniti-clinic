@@ -387,11 +387,8 @@ export default function WomenCollections() {
   }, [dispatch, page, limit]);
 
   const [selectedCategories, setSelectedCategories] = useState([]);
-  // const [selectedSizes, setSelectedSizes] = useState([]);
-  // const [selectedColors, setSelectedColors] = useState([]);
   const [selectedBrands, setSelectedBrands] = useState([]);
   const [selectedTypes, setSelectedTypes] = useState([]);
-  // const [selectedFabrics, setSelectedFabrics] = useState([]);
   const [selectedDiscounts, setSelectedDiscounts] = useState([]);
   const [selectedLabels, setSelectedLabels] = useState([]);
   const [isBestSeller, setIsBestSeller] = useState(false);
@@ -415,13 +412,14 @@ export default function WomenCollections() {
   );
 
   const handleCategoryChange = (name) => {
-    setSelectedCategories((prev) => (prev.includes(name) ? [] : [name]));
+    setSelectedCategories((prev) =>
+      prev.includes(name)
+        ? prev.filter((item) => item !== name)
+        : [...prev, name],
+    );
   };
-  // const handleSizeChange = createToggleHandler(setSelectedSizes);
-  // const handleColorChange = createToggleHandler(setSelectedColors);
   const handleBrandChange = createToggleHandler(setSelectedBrands);
   const handleTypeChange = createToggleHandler(setSelectedTypes);
-  // const handleFabricChange = createToggleHandler(setSelectedFabrics);
 
   const handleDiscountChange = (id, name) => {
     setSelectedDiscounts((prev) =>
@@ -441,17 +439,14 @@ export default function WomenCollections() {
 
   const handleClearAllFilters = () => {
     setSelectedCategories([]);
-    // setSelectedSizes([]);
-    // setSelectedColors([]);
     setSelectedBrands([]);
     setSelectedTypes([]);
-    // setSelectedFabrics([]);
     setSelectedDiscounts([]);
     setSelectedLabels([]);
     setIsBestSeller(false);
     setMinPrice(500);
     setMaxPrice(5000);
-    navigate("/shop", { replace: true });
+    navigate("/allproducts", { replace: true });
   };
 
   useEffect(() => {
@@ -471,7 +466,6 @@ export default function WomenCollections() {
 
     setSelectedBrands(getArray("brand"));
     setSelectedTypes(getArray("type"));
- 
 
     const discountIds = getArray("discount");
     if (discountIds.length > 0) {
@@ -514,18 +508,15 @@ export default function WomenCollections() {
     const params = new URLSearchParams();
     if (selectedCategories.length)
       params.set("category", selectedCategories.join(","));
-    // if (selectedSizes.length) params.set("size", selectedSizes.join(","));
-    // if (selectedColors.length) params.set("color", selectedColors.join(","));
     if (selectedBrands.length) params.set("brand", selectedBrands.join(","));
     if (selectedTypes.length) params.set("type", selectedTypes.join(","));
-    // if (selectedFabrics.length) params.set("fabric", selectedFabrics.join(","));
     if (selectedDiscounts.length)
       params.set("discount", selectedDiscounts.map((d) => d.name).join(","));
     if (selectedLabels.length)
       params.set("label", selectedLabels.map((l) => l.name).join(","));
     if (minPrice !== 500) params.set("min", minPrice);
     if (maxPrice !== 5000) params.set("max", maxPrice);
-    const newUrl = `/shop${params.toString() ? `?${params.toString()}` : ""}`;
+    const newUrl = `/allproducts${params.toString() ? `?${params.toString()}` : ""}`;
     const currentUrl = location.pathname + location.search;
     if (newUrl !== currentUrl) {
       navigate(newUrl, { replace: true });
@@ -535,11 +526,8 @@ export default function WomenCollections() {
     }, 0);
   }, [
     selectedCategories,
-    // selectedSizes,
-    // selectedColors,
     selectedBrands,
     selectedTypes,
-    // selectedFabrics,
     selectedDiscounts,
     selectedLabels,
     minPrice,
@@ -550,13 +538,11 @@ export default function WomenCollections() {
       ...selectedCategories.map((v) => ({
         type: "category",
         value: v,
-        label: v,
+        label: subcategories.find((c) => c._id === v)?.name || v,
       })),
-      // ...selectedSizes.map((v) => ({ type: "size", value: v, label: v })),
-      // ...selectedColors.map((v) => ({ type: "color", value: v, label: v })),
+
       ...selectedBrands.map((v) => ({ type: "brand", value: v, label: v })),
       ...selectedTypes.map((v) => ({ type: "type", value: v, label: v })),
-      // ...selectedFabrics.map((v) => ({ type: "fabric", value: v, label: v })),
       ...selectedDiscounts.map((d) => ({
         type: "discount",
         value: d.id,
@@ -578,11 +564,8 @@ export default function WomenCollections() {
     return arr;
   }, [
     selectedCategories,
-    // selectedSizes,
-    // selectedColors,
     selectedBrands,
     selectedTypes,
-    // selectedFabrics,
     selectedDiscounts,
     selectedLabels,
     minPrice,
@@ -606,33 +589,6 @@ export default function WomenCollections() {
       return [String(t)];
     });
 
-  // const productFabricNames = (p) =>
-  //   (p?.variants || []).flatMap((v) => {
-  //     const f = v?.fabric || v?.fabrics;
-  //     if (!f) return [];
-  //     if (Array.isArray(f)) return f.map((x) => x?.name || x);
-  //     if (typeof f === "object") return [f?.name].filter(Boolean);
-  //     return [String(f)];
-  //   });
-
-  // const productSizes = (p) =>
-  //   (p?.variants || []).flatMap((v) => {
-  //     const s = v?.sizes || v?.size || v?.available_sizes;
-  //     if (!s) return [];
-  //     if (Array.isArray(s))
-  //       return s.map((x) => (typeof x === "object" ? x?.name || x : x));
-  //     return [String(s)];
-  //   });
-
-  // const productColors = (p) =>
-  //   (p?.variants || []).flatMap((v) => {
-  //     const c = v?.color || v?.colors;
-  //     if (!c) return [];
-  //     if (Array.isArray(c))
-  //       return c.map((x) => (typeof x === "object" ? x?.name || x : x));
-  //     return [String(c)];
-  //   });
-
   const matchesFilters = (p) => {
     if (isBestSeller) {
       const hasBestSeller = (p?.variants || []).some(
@@ -642,19 +598,16 @@ export default function WomenCollections() {
     }
 
     if (selectedCategories.length > 0) {
-      const catName = subcategories.find((c) => c._id === p.category_id)?.name;
-      if (!selectedCategories.includes(catName)) return false;
+      const productCategoryIds = Array.isArray(p.category_id)
+        ? p.category_id.map(String)
+        : [String(p.category_id)];
+
+      const hasMatch = selectedCategories.some((catId) =>
+        productCategoryIds.includes(String(catId)),
+      );
+
+      if (!hasMatch) return false;
     }
-
-    // if (selectedSizes.length > 0) {
-    //   const sizes = productSizes(p);
-    //   if (!selectedSizes.some((s) => sizes.includes(s))) return false;
-    // }
-
-    // if (selectedColors.length > 0) {
-    //   const colors = productColors(p);
-    //   if (!selectedColors.some((c) => colors.includes(c))) return false;
-    // }
 
     if (selectedBrands.length > 0) {
       const brands = productBrandNames(p);
@@ -666,10 +619,6 @@ export default function WomenCollections() {
       if (!selectedTypes.some((t) => types.includes(t))) return false;
     }
 
-    // if (selectedFabrics.length > 0) {
-    //   const fabrics = productFabricNames(p);
-    //   if (!selectedFabrics.some((f) => fabrics.includes(f))) return false;
-    // }
     if (selectedDiscounts.length > 0) {
       const productDiscId = String(
         p?.discount_id?._id || p?.discount_id || p?.discount || "",
@@ -706,11 +655,8 @@ export default function WomenCollections() {
   }, [
     products,
     selectedCategories,
-    // selectedSizes,
-    // selectedColors,
     selectedBrands,
     selectedTypes,
-    // selectedFabrics,
     selectedDiscounts,
     selectedLabels,
     isBestSeller,
@@ -788,31 +734,19 @@ export default function WomenCollections() {
   return (
     <>
       <Section>
-        <Row className="pt-[25px] custom-lg:pt-[50px]">
+        <Row>
           <MobileFilterModal
             isOpen={isMobileFilterOpen}
             onClose={() => setIsMobileFilterOpen(false)}
             selectedCategories={selectedCategories}
             handleCategoryChange={handleCategoryChange}
             handleResetCategories={() => setSelectedCategories([])}
-            // selectedSizes={selectedSizes}
-            // handleSizeChange={handleSizeChange}
-            // handleResetSizes={() => setSelectedSizes([])}
-            // selectedColors={selectedColors}
-            // handleColorChange={handleColorChange}
-            // handleResetColors={() => setSelectedColors([])}
             selectedBrands={selectedBrands}
             handleBrandChange={handleBrandChange}
             handleResetBrands={() => setSelectedBrands([])}
             selectedTypes={selectedTypes}
             handleTypeChange={handleTypeChange}
             handleResetTypes={() => setSelectedTypes([])}
-            // selectedFabrics={selectedFabrics}
-            // handleFabricChange={handleFabricChange}
-            // handleResetFabrics={() => setSelectedFabrics([])}
-            selectedDiscounts={selectedDiscounts}
-            handleDiscountChange={handleDiscountChange}
-            handleResetDiscounts={() => setSelectedDiscounts([])}
             selectedLabels={selectedLabels}
             handleLabelChange={handleLabelChange}
             handleResetLabels={() => setSelectedLabels([])}
@@ -839,13 +773,6 @@ export default function WomenCollections() {
               </div>
             </div>
           </div>
-          <p className="text-sm text-gray-600 mb-8">
-            <span className="text-black border-b border-black lg:border-none">
-              <Link to="/home">Home</Link>
-            </span>
-            <span className="text-black"> / </span>
-            <span className="font-regular text-[#989696]">Shop</span>
-          </p>
           <div className="mb-3 lg:hidden">
             <MobileFilterBar
               sortBy={currentSortLabel}
@@ -870,24 +797,12 @@ export default function WomenCollections() {
               selectedCategories={selectedCategories}
               handleCategoryChange={handleCategoryChange}
               handleResetCategories={() => setSelectedCategories([])}
-              // selectedSizes={selectedSizes}
-              // handleSizeChange={handleSizeChange}
-              // handleResetSizes={() => setSelectedSizes([])}
-              // selectedColors={selectedColors}
-              // handleColorChange={handleColorChange}
-              // handleResetColors={() => setSelectedColors([])}
               selectedBrands={selectedBrands}
               handleBrandChange={handleBrandChange}
               handleResetBrands={() => setSelectedBrands([])}
               selectedTypes={selectedTypes}
               handleTypeChange={handleTypeChange}
               handleResetTypes={() => setSelectedTypes([])}
-              // selectedFabrics={selectedFabrics}
-              // handleFabricChange={handleFabricChange}
-              // handleResetFabrics={() => setSelectedFabrics([])}
-              selectedDiscounts={selectedDiscounts}
-              handleDiscountChange={handleDiscountChange}
-              handleResetDiscounts={() => setSelectedDiscounts([])}
               selectedLabels={selectedLabels}
               handleLabelChange={handleLabelChange}
               handleResetLabels={() => setSelectedLabels([])}
@@ -921,7 +836,13 @@ export default function WomenCollections() {
                   results for "
                   <span className="font-medium text-black">
                     {selectedCategories.length > 0
-                      ? selectedCategories.join(", ")
+                      ? selectedCategories
+                          .map(
+                            (id) =>
+                              subcategories.find((c) => c._id === id)?.name,
+                          )
+                          .filter(Boolean)
+                          .join(", ")
                       : "Products"}
                   </span>
                   "
@@ -961,14 +882,6 @@ export default function WomenCollections() {
                             setSelectedCategories((p) =>
                               p.filter((x) => x !== value),
                             );
-                          // if (type === "size")
-                          //   setSelectedSizes((p) =>
-                          //     p.filter((x) => x !== value),
-                          //   );
-                          // if (type === "color")
-                          //   setSelectedColors((p) =>
-                          //     p.filter((x) => x !== value),
-                          //   );
                           if (type === "brand")
                             setSelectedBrands((p) =>
                               p.filter((x) => x !== value),
@@ -976,14 +889,6 @@ export default function WomenCollections() {
                           if (type === "type")
                             setSelectedTypes((p) =>
                               p.filter((x) => x !== value),
-                            );
-                          // if (type === "fabric")
-                          //   setSelectedFabrics((p) =>
-                          //     p.filter((x) => x !== value),
-                          //   );
-                          if (type === "discount")
-                            setSelectedDiscounts((p) =>
-                              p.filter((d) => d.id !== value),
                             );
                           if (type === "label")
                             setSelectedLabels((p) =>
@@ -1002,21 +907,6 @@ export default function WomenCollections() {
                   </>
                 ) : null}
               </div>
-
-              
-              {/* <div className="grid grid-cols-1 md:grid-cols-2 gap-[30px]">
-                {trendingProducts.length > 0 &&
-                  trendingProducts
-                    .slice(0, 2)
-                    .map((product) => (
-                      <TrandingCard
-                        key={product._id || product.id}
-                        product={product}
-                      />
-                    ))}
-              </div> */}
-
-
 
               <ProductGrid
                 products={sortedProducts}
@@ -1045,6 +935,5 @@ export {
   CollapsibleFilter,
   FilterItemCheckbox,
   SizeFilterItem,
-  // ColorFilterItem,
   PriceRangeFilter,
 };

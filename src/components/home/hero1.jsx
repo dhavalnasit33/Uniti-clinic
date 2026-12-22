@@ -4,30 +4,28 @@ import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
 import { useNavigate } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
-import { FaHeart, FaStar, FaGoogle } from "react-icons/fa";
+import { FaGoogle } from "react-icons/fa";
 import { getImageUrl } from "../utils/helper";
 import Button from "../ui/Button";
 import { fetchSlides } from "../../features/slides/slideThunk";
-import g from "../../assets/g.png";
+import g from "../../assets/g.webp";
+import { Heart, Star } from "lucide-react";
 export default function Hero1() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-
   const { slides, loading, error } = useSelector((state) => state.slides);
-
   useEffect(() => {
     dispatch(fetchSlides());
   }, [dispatch]);
-
   const hero1Data = slides
     .filter((s) => s.section === "hero1" && s.status === "active")
     .flatMap((s) => s.hero1Slides || [])
     .filter((slide) => slide.status === "active");
-
   const settings = {
     dots: true,
     infinite: true,
     speed: 1000,
+    lazyLoad: "ondemand",
     slidesToShow: 1,
     slidesToScroll: 1,
     autoplay: true,
@@ -38,7 +36,6 @@ export default function Hero1() {
       <div className="w-[40px] h-[3px] bg-white/50 rounded-full transition-all duration-300 slick-dot-bar" />
     ),
   };
-
   if (loading)
     return (
       <div className="h-[800px] flex items-center justify-center">
@@ -52,7 +49,6 @@ export default function Hero1() {
       </div>
     );
   if (!hero1Data.length) return null;
-
   return (
     <>
       <Slider {...settings} className="w-full">
@@ -70,58 +66,52 @@ export default function Hero1() {
               <div className="relative z-10 flex items-center justify-between h-full px-20">
                 <div className="text-left flex flex-col justify-between h-full w-full py-[30px] mb-[55px]">
                   <div className="text-white">
-                    <p className="mt-5 text-[20px] uppercase">
-                      HAIR GROWTH TREATMENT BY DOCTORS
-                    </p>
+                    <p className="mt-5 text-[20px] uppercase">{slide.title}</p>
                     <h1 className="text-[70px] font-bold leading-none my-10">
-                      {slide.title}
-                    </h1>
-                    <p className="text-white text-[18px] mb-10">
                       {slide.description}
-                    </p>
+                    </h1>
                     <Button
-                      onClick={() => navigate(slide.button_link || "/shop")}
+                      onClick={() => navigate(slide.button_link)}
                       variant="commone"
                       className="!bg-white !text-primary rounded-full min-w-[150px]"
                     >
-                      {slide.button_name || "Shop Now"}
+                      {slide.button_name}
                     </Button>
                   </div>
                   <div className="flex gap-5 justify-start items-center">
                     <div className="w-[200px] h-[180px] rounded-2xl bg-white/60 backdrop-blur-md shadow-md flex flex-col items-center justify-center relative">
                       <h2 className="text-[40px] font-bold text-gray-800">
-                        1L+
+                        {slide.customerResult}
                       </h2>
                       <p className="text-gray-600 mt-1 text-[20px]">
                         Customers
                       </p>
                       <div className="absolute -bottom-5 bg-white rounded-full w-12 h-12 flex items-center justify-center shadow">
-                        <FaHeart className="text-red-400" size={28} />
+                        <Heart className="text-red-400" size={28} />
                       </div>
                     </div>
                     <div className="w-[200px] h-[180px] rounded-2xl bg-white/60 backdrop-blur-md shadow-md flex flex-col items-center justify-center relative">
                       <h2 className="text-[40px] font-bold text-gray-800">
-                        95%
+                       {slide.happyCustomers}
                       </h2>
                       <p className="text-gray-600 mt-1 text-[20px]">
                         Saw results*
                       </p>
                       <div className="absolute -bottom-5 bg-white rounded-full w-12 h-12 flex items-center justify-center shadow">
-                        <FaStar className="text-yellow-400" size={28} />
+                        <Star className="text-yellow-400" size={28} />
                       </div>
                     </div>
                     <div className="w-[200px] h-[180px] rounded-2xl bg-white/60 backdrop-blur-md shadow-md flex flex-col items-center justify-center relative">
                       <h2 className="text-[40px] font-bold text-gray-800">
-                        4.8
+                        {slide.rating}
                       </h2>
                       <p className="text-gray-600 mt-1 text-[20px]">Ratings</p>
                       <div className="absolute -bottom-5 bg-white rounded-full w-12 h-12 flex items-center justify-center shadow">
-                        <img src={g} className="w-[50px] h-[50px]" />
+                        <img src={g} alt="g" className="w-[50px] h-[50px]" />
                       </div>
                     </div>
                   </div>
                 </div>
-
                 <div className="w-full  flex  flex-col items-end">
                   <div className="z-20 absolute top-3 right-4 text-[40px] text-white">
                     {slide.location}
@@ -130,28 +120,33 @@ export default function Hero1() {
                     <div className="absolute top-[18px] w-[350px] h-[400px] z-10">
                       <img
                         src={getImageUrl(slide.mainImage)}
-                        alt=""
-                        className="w-full h-full object-cover"
+                        alt="main"
+                        fetchPriority="high"
+                        loading="eager"
+                        decoding="async"
+                        className="w-full h-fit object-cover"
                       />
                     </div>
-
                     <div className=" absolute bottom-[100px] z-20">
                       <div className="flex justify-center gap-4 items-start">
                         <div className="relative">
                           <img
                             src={getImageUrl(slide.beforeImage)}
-                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            alt="before"
                             className="w-[250px] h-[250px] object-cover"
                           />
                           <p className="absolute bottom-[2%] text-white uppercase left-[37%] font-bold">
                             before
                           </p>
                         </div>
-
                         <div className="relative">
                           <img
                             src={getImageUrl(slide.afterImage)}
-                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            alt="after"
                             className="w-[250px] h-[250px] object-cover"
                           />
                           <p className="absolute bottom-[2%] text-white uppercase left-[37%] font-bold">
@@ -168,10 +163,11 @@ export default function Hero1() {
                         <span className="text-[20px]">Age {slide.age}</span>
                         <div className="flex items-center">
                           {[...Array(5)].map((_, i) => (
-                            <FaStar
+                            <Star
                               key={i}
                               className="text-yellow-400"
                               size={20}
+                              fill="#ffdc00"
                             />
                           ))}
                         </div>
@@ -184,7 +180,6 @@ export default function Hero1() {
                 </div>
               </div>
             </div>
-
             <div className="block lg:hidden mx-2 my-2">
               <div
                 className="rounded-[20px] overflow-hidden"
@@ -196,7 +191,9 @@ export default function Hero1() {
                       <img
                         src={getImageUrl(slide.beforeImage)}
                         alt="before"
-                        className="w-full h-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-[115px] h-[108px] object-cover"
                       />
                       <span
                         className="absolute bottom-[6px] left-[8px] text-white text-[10px] font-bold uppercase tracking-wider"
@@ -209,7 +206,9 @@ export default function Hero1() {
                       <img
                         src={getImageUrl(slide.afterImage)}
                         alt="after"
-                        className="w-full h-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-[115px] h-[108px] object-cover"
                       />
                       <span
                         className="absolute bottom-[6px] left-[8px] text-white text-[10px] font-bold uppercase tracking-wider"
@@ -219,19 +218,21 @@ export default function Hero1() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex-1 flex flex-col gap-[5px] pt-1">
+                  <div className="flex-1 flex flex-col gap-[5px] pt-1 h-[180px]">
                     <div className="text-white">
                       <p className="mt-5 text-[20px] uppercase">
-                        HAIR GROWTH TREATMENT BY DOCTORS
-                      </p>
-                      <h1 className="text-[24px] font-bold leading-none my-5">
                         {slide.title}
+                      </p>
+                      <h1 className="text-[16px] font-bold leading-none my-5">
+                        {slide.description}
                       </h1>
                       <Button
-                        onClick={() => navigate(slide.button_link || "/shop")}
+                        onClick={() =>
+                          navigate(slide.button_link || "/allproducts")
+                        }
                         variant="commone"
-                        className="!bg-white !text-primary rounded-full min-w-[150px]"
-                      >
+                        className="!bg-white !text-primary rounded-full min-w-[150px] !px-[5px]"
+                      > 
                         {slide.button_name || "Shop Now"}
                       </Button>
                     </div>
@@ -241,46 +242,42 @@ export default function Hero1() {
                   <img
                     src={getImageUrl(slide.mainImage)}
                     alt="main"
+                    fetchPriority="high"
+                    loading="eager"
+                    decoding="async"
                     className="w-full object-contain object-top"
                     style={{ height: "340px" }}
-                  />
-                  <div
-                    className="absolute bottom-0 left-0 right-0 h-10"
-                    style={{
-                      background:
-                        "linear-gradient(to top, rgba(0,0,0,0.2), transparent)",
-                    }}
                   />
                 </div>
                 <div className="flex bg-white rounded-b-[20px] border-b">
                   {[
                     {
-                      val: "1L+",
+                      val: slide.customerResult,
                       label: "Customers",
-                      icon: <FaHeart className="text-red-400" size={17} />,
+                      icon: <Heart className="text-red-400" size={17} />,
                     },
                     {
-                      val: "95%",
+                      val: slide.happyCustomers,
                       label: "Saw results*",
-                      icon: <FaStar className="text-yellow-400" size={17} />,
+                      icon: <Star className="text-yellow-400" size={17} />,
                     },
                     {
-                      val: "4.8",
+                      val: slide.rating,
                       label: "Ratings",
                       icon: <FaGoogle className="text-red-500" size={17} />,
                     },
-                  ].map((s, i, arr) => (
+                  ].map((item, i, arr) => (
                     <div
-                      key={s.label}
+                      key={item.label}
                       className={`flex-1 flex flex-col items-center py-4 gap-[3px] ${i < arr.length - 1 ? "border-r border-gray-200" : ""}`}
                     >
                       <span className="text-[22px] font-extrabold text-gray-800 leading-none">
-                        {s.val}
+                        {item.val}
                       </span>
                       <span className="text-[11px] text-gray-500 leading-none">
-                        {s.label}
+                        {item.label}
                       </span>
-                      <span className="mt-[3px]">{s.icon}</span>
+                      <span className="mt-[3px]">{item.icon}</span>
                     </div>
                   ))}
                 </div>

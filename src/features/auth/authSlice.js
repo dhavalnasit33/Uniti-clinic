@@ -58,7 +58,6 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // ── Login ────────────────────────────────────────────────────────
       .addCase(loginUser.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -79,7 +78,6 @@ const authSlice = createSlice({
         state.error = action.payload || "Login failed";
       })
 
-      // ── Register ─────────────────────────────────────────────────────
       .addCase(registerUser.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -100,7 +98,6 @@ const authSlice = createSlice({
         state.error = action.payload || "Registration failed";
       })
 
-      // ── Fetch Profile ─────────────────────────────────────────────────
       .addCase(fetchOwnProfile.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -119,7 +116,6 @@ const authSlice = createSlice({
         state.error = action.payload || "Failed to fetch profile";
       })
 
-      // ── Update Profile ────────────────────────────────────────────────
       .addCase(updateOwnProfile.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -154,7 +150,6 @@ const authSlice = createSlice({
         state.otpError = action.payload || "Failed to send OTP";
       })
 
-      // ── Reset Password ────────────────────────────────────────────────
       .addCase(resetPassword.pending, (state) => {
         state.resetLoading = true;
         state.resetSuccess = false;
@@ -165,16 +160,10 @@ const authSlice = createSlice({
         state.resetSuccess = true;
         state.resetError = null;
 
-        // ✅ CRITICAL: Store token and user after password reset
-        console.log(
-          "✅ Reset Password Success - Full Payload:",
-          action.payload,
-        );
+     
 
         const { token, user } = action.payload?.data || {};
 
-        console.log("✅ Extracted Token:", token);
-        console.log("✅ Extracted User:", user);
 
         if (token && user) {
           const normalized = normalizeUser(user);
@@ -182,10 +171,8 @@ const authSlice = createSlice({
           state.user = normalized;
           localStorage.setItem("token", token);
           localStorage.setItem("user", JSON.stringify(normalized));
-          console.log("✅ Token and user saved to state and localStorage");
         } else {
           console.error("❌ Token or user missing in reset password response!");
-          console.log("Response data:", action.payload?.data);
         }
       })
       .addCase(resetPassword.rejected, (state, action) => {
@@ -195,7 +182,6 @@ const authSlice = createSlice({
         console.error("❌ Reset Password Failed:", action.payload);
       })
 
-      // ── Upload Profile Picture ────────────────────────────────────────
       .addCase(uploadProfilePicture.fulfilled, (state, action) => {
         if (state.user && action.payload?.profile_picture) {
           state.user = {

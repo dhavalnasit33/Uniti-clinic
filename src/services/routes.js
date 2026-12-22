@@ -6,6 +6,13 @@ export const ROUTES = {
     logout: "/auth/logout",
     forgotPassword: "/auth/forgot-password",
     resetPassword: "/auth/reset-password",
+    googleLogin: "/auth/google-login",
+    sendMobileOtp: "/auth/send-mobile-otp",
+    verifyMobileOtp: "/auth/verify-mobile-otp",
+    mobileOtpLogin: "/auth/mobile-otp-login",
+  },
+  upload: {
+    image: "/uploads/image",
   },
   navbar: {
     getAll: "/navbar",
@@ -76,6 +83,8 @@ export const ROUTES = {
     getAll: "/carts",
     getById: (id) => `/carts/${id}`,
     addItem: "/carts/add-item",
+    getByIdentifier: "/carts/by-identifier",
+    merge: "/carts/merge",
     updateItem: "/carts/update-item",
     deleteItem: "/carts/delete-item",
   },
@@ -151,10 +160,31 @@ export const ROUTES = {
     create: "/emails",
   },
   slide: {
-    getPublic: "/slide/public",
+    getPublic: "/slider/public",
   },
 
   SystemSettings: {
     get: "/system-setting/public",
+  },
+  aboutpage: {
+    get: "/aboutpage/public",
+  },
+  popup: {
+    getPublic: "/popup/public",
+  },
+  consultationPage: {
+    getPublic: "/consultationpage/public",
+  },
+  sippingcharge: {
+    getPublic: "/sippingcharge/public",
+  },
+  wallet: {
+    getBalance: "/wallet/balance",
+    getHistory: "/wallet/history",
+    addMoney: "/wallet/add-money",
+    debit: "/wallet/debit",
+  },
+  reffrel: {
+    getSettings: "/reffrel/referral-settings",
   },
 };

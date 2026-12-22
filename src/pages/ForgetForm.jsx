@@ -5,8 +5,8 @@ import { useState, useEffect, useRef } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { forgotPassword, resetPassword } from "../features/auth/authThunk";
 import { clearPasswordResetState } from "../features/auth/authSlice";
-import toast, { Toaster } from "react-hot-toast";
-import HeaderLogo from "../assets/logo.png";
+import toast from "react-hot-toast";
+import HeaderLogo from "../assets/logo.webp";
 
 const steps = [
   { icon: Mail, label: "Email" },
@@ -49,9 +49,7 @@ const StepBar = ({ current }) => (
           {i < steps.length - 1 && (
             <div
               className={`w-10 h-[2px] mb-4 transition-all duration-300 ${
-                done
-                  ? "bg-primary"
-                  : "bg-black"
+                done ? "bg-primary" : "bg-black"
               }`}
             />
           )}
@@ -145,9 +143,7 @@ const ResendTimer = ({ onResend, loading }) => {
       {secs > 0 ? (
         <>
           Resend OTP in{" "}
-          <span className="text-primary font-semibold">
-            {secs}s
-          </span>
+          <span className="text-primary font-semibold">{secs}s</span>
         </>
       ) : (
         <button
@@ -250,7 +246,6 @@ const ForgetForm = ({ onClose, onSwitch }) => {
 
   useEffect(() => {
     if (otpSent && step === 0) {
-      console.log("✅ OTP sent successfully!");
       toast.success("OTP sent! Check your email.", { position: "top-center" });
       setStep(1);
     }
@@ -265,8 +260,6 @@ const ForgetForm = ({ onClose, onSwitch }) => {
 
   useEffect(() => {
     if (resetSuccess) {
-      console.log("✅ Password reset successfully!");
-      console.log("Token:", token);
 
       toast.success("Password reset successfully! Logging you in...", {
         position: "top-center",
@@ -345,7 +338,6 @@ const ForgetForm = ({ onClose, onSwitch }) => {
 
   return (
     <>
-      <Toaster />
 
       <div className="p-10 relative">
         <button
@@ -361,16 +353,16 @@ const ForgetForm = ({ onClose, onSwitch }) => {
             alt="Logo"
             className="mx-auto mb-6"
           />
-          <h1 class="text-3xl font-bold text-primary">
-            Forgot Password
-          </h1>
+          <h1 className="text-3xl font-bold text-primary">Forgot Password</h1>
         </div>
 
         <StepBar current={step} />
 
         {step === 0 && (
           <form onSubmit={handleSendOtp} className="space-y-4">
-            <p class="text-gray-500 mt-2 text-center">Enter your email to reset your password</p>
+            <p className="text-gray-500 mt-2 text-center">
+              Enter your email to reset your password
+            </p>
             <input
               type="email"
               name="email"
@@ -406,9 +398,7 @@ const ForgetForm = ({ onClose, onSwitch }) => {
           <form onSubmit={handleVerifyOtp} className="space-y-2">
             <p className="text-sm text-primary text-center">
               We sent a 6-digit OTP to{" "}
-              <span className="font-semibold text-primary">
-                {email}
-              </span>
+              <span className="font-semibold text-primary">{email}</span>
             </p>
 
             <OtpInput value={otp} onChange={setOtp} />

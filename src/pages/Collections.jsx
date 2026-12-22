@@ -1,18 +1,18 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { useNavigate, useLocation } from "react-router-dom";
 import { getImageUrl } from "../components/utils/helper";
-import shoppingImg from "../assets/shopping.png";
-import kurtiImg from "../assets/Kurti.png";
-import JeansImg from "../assets/Jeans.png";
-import jewelleryImg from "../assets/jewellery.png";
-import cropImg from "../assets/Crop Tops.png";
 import Row from "../components/ui/Row";
 import Section from "../components/ui/Section";
 import NavBtn from "../components/ui/Navbtn";
 import Heading from "../components/ui/Heading";
 import SEO from "../components/seo/seo";
 import { fetchPageBySlug } from "../features/pages/pagesThunk";
+const SuccessStorySection = lazy(
+  () => import("../components/home/SuccessStory.jsx"),
+);
+
+const ReportCard = lazy(() => import("../components/pages/Reportcard.jsx"));
 
 const CARD_W = 170;
 const GAP = 16;
@@ -26,13 +26,13 @@ export default function Collections({ products = [] }) {
     (state) => state.subcategories,
   );
   const { pages } = useSelector((state) => state.pages);
-  const collectionPage = pages?.find((page) => page.slug === "collection");
+  const collectionPage = pages?.find((page) => page.slug === "collections");
   const params = new URLSearchParams(location.search);
   const categoryIdFromUrl = params.get("categoryId");
   const [selectedCategory, setSelectedCategory] = useState(null);
 
   useEffect(() => {
-    dispatch(fetchPageBySlug("collection"));
+    dispatch(fetchPageBySlug("collections"));
   }, [dispatch]);
 
   useEffect(() => {
@@ -85,16 +85,47 @@ export default function Collections({ products = [] }) {
   const initializedRef = useRef(false);
   const [currentIndex, setCurrentIndex] = useState(total);
   const [visibleCount, setVisibleCount] = useState(5);
+  // useEffect(() => {
+  //   if (!containerRef.current) return;
+  //   const el = containerRef.current;
+  //   const measure = () => {
+  //     setVisibleCount(Math.floor(containerRef.current.offsetWidth / STEP));
+  //   };
+  //   measure();
+  //   const observer = new ResizeObserver(measure);
+  //   observer.observe(containerRef.current);
+  //   return () => observer.disconnect();
+  // }, []);
+
   useEffect(() => {
     if (!containerRef.current) return;
+
+    const el = containerRef.current; // ✅ reference save કરો
+
     const measure = () => {
-      setVisibleCount(Math.floor(containerRef.current.offsetWidth / STEP));
+      if (!el) return; // ✅ null check
+      setVisibleCount(Math.floor(el.offsetWidth / STEP));
     };
+
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(containerRef.current);
-    return () => observer.disconnect();
-  }, []);
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target) {
+          // ✅ null check
+          setVisibleCount(Math.floor(entry.contentRect.width / STEP));
+        }
+      }
+    });
+
+    observer.observe(el);
+
+    return () => {
+      observer.unobserve(el); // ✅ cleanup
+      observer.disconnect();
+    };
+  }, []); // ✅ empty dependency - એકવાર જ run થાય
+
   const isCenter = total <= visibleCount;
   const isReady = true;
   useEffect(() => {
@@ -156,10 +187,9 @@ export default function Collections({ products = [] }) {
   return (
     <>
       <SEO
-        title={collectionPage?.meta_title || "collection"}
-        description={
-          collectionPage?.meta_description || "collection page description"
-        }
+        title={collectionPage?.meta_title}
+        description={collectionPage?.meta_description}
+        image={`${process.env.REACT_APP_API_URL_IMAGE}${collectionPage?.seo_image}`}
       />
 
       <Section>
@@ -231,7 +261,7 @@ export default function Collections({ products = [] }) {
               <div
                 key={sub._id}
                 className="text-center cursor-pointer"
-                onClick={() => navigate(`/shop?category=${sub.name}`)}
+                onClick={() => navigate(`/allproducts?category=${sub.name}`)}
               >
                 <div className="w-[140px] h-[140px] mx-auto rounded-full overflow-hidden border-4 border-gray-300">
                   <img
@@ -259,6 +289,14 @@ export default function Collections({ products = [] }) {
           )}
         </Row>
       </Section>
+
+      <Suspense>
+        <SuccessStorySection />
+      </Suspense>
+
+      <Suspense>
+        <ReportCard />
+      </Suspense>
     </>
   );
 }

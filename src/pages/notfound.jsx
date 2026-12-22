@@ -1,6 +1,6 @@
 import {useNavigate } from "react-router-dom";
 import SEO from "../components/seo/seo";
-import errorImg from "../assets/404.png";
+import errorImg from "../assets/404.webp";
 import Section from "../components/ui/Section";
 import Row from "../components/ui/Row";
 import Button from "../components/ui/Button";
@@ -27,7 +27,7 @@ export default function NotFound() {
 
             <p className="text-gray-600 text-sm md:text-base mb-6 max-w-md leading-relaxed">
               Seems like we've lost our way in the medical maze. Stay tuned as
-              we navigate back to the right path.
+              we navigate back to the home.
             </p>
 
             <Button variant="common" onClick={() => Navigate("/")}>

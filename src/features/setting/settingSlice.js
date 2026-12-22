@@ -1,9 +1,14 @@
 import { createSlice } from "@reduxjs/toolkit";
-import { fetchPublicSettings, fetchSettings, updateSettings } from "./settingThunk";
+import {
+  fetchPublicSettings,
+  fetchSettings,
+  updateSettings,
+} from "./settingThunk";
 
 const initialState = {
-  data: null,   
+  data: null,
   loading: false,
+  publicSettings: null,
   error: null,
 };
 
@@ -18,26 +23,43 @@ const settingSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchSettings.pending, (state) => { state.loading = true; state.error = null; })
+      .addCase(fetchSettings.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
       .addCase(fetchSettings.fulfilled, (state, action) => {
         state.loading = false;
-        state.data = action.payload; 
+        state.data = action.payload;
       })
-      .addCase(fetchSettings.rejected, (state, action) => { state.loading = false; state.error = action.payload; })
+      .addCase(fetchSettings.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
 
-      .addCase(updateSettings.pending, (state) => { state.loading = true; state.error = null; })
+      .addCase(updateSettings.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
       .addCase(updateSettings.fulfilled, (state, action) => {
         state.loading = false;
-        state.data = action.payload; 
+        state.data = action.payload;
       })
-      .addCase(updateSettings.rejected, (state, action) => { state.loading = false; state.error = action.payload; })
+      .addCase(updateSettings.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
 
-      .addCase(fetchPublicSettings.pending, (state) => { state.loading = true; })
+      .addCase(fetchPublicSettings.pending, (state) => {
+        state.loading = true;
+      })
       .addCase(fetchPublicSettings.fulfilled, (state, action) => {
         state.loading = false;
-        state.data = action.payload; 
+        state.publicSettings = action.payload;
       })
-      .addCase(fetchPublicSettings.rejected, (state, action) => { state.loading = false; state.error = action.payload; });
+      .addCase(fetchPublicSettings.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      });
   },
 });
 

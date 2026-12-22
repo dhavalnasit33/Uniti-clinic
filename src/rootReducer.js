@@ -8,11 +8,8 @@ import couponsReducer from "./features/coupons/couponsSlice";
 import categoriesReducer from "./features/categories/categoriesSlice";
 import subcategoriesReducer from "./features/subcategories/subcategoriesSlice";
 import pagesReducer from "./features/pages/pagesSlice";
-// import sizesReducer from "./features/sizes/sizesSlice";
-// import colorsReducer from "./features/colors/colorsSlice";
 import brandsReducer from "./features/brands/brandsSlice";
 import typesReducer from "./features/types/typesSlice";
-// import fabricsReducer from "./features/fabrics/fabricsSlice";
 import productLabelsReducer from "./features/productLabels/productLabelsSlice";
 import wishlistReducer from "./features/wishlist/wishlistSlice";
 import cartReducer from "./features/cart/cartSlice";
@@ -21,7 +18,6 @@ import paymentReducer from "./features/payments/paymentSlice";
 import contactReducer from "./features/contact/contactSlice";
 import reviewsReducer from "./features/reivews/reviewsSlice";
 import addressReducer from "./features/address/addressSlice";
-import offersReducer from "./features/offers/offersSlice";
 import faqsReducer from "./features/faqs/faqsSlice";
 import storeReducer from "./features/store/storeSlice";
 import settingReducer from "./features/setting/settingSlice";
@@ -30,6 +26,13 @@ import dashboardReducer from "./features/dashboard/dashboardSlice";
 import emailsReducer from "./features/emails/emailSlice";
 import slideReducer from "./features/slides/slideSlice";
 import SystemSettingsReducer from "./features/systemsetting/systemsettingSlice";
+import aboutReducer from "./features/about/aboutSlice";
+import popupReducer from "./features/popup/popupSlice";
+import consultationPageReducer from "./features/consaltantion/consaltantionSlice";
+import sippingchargeReducer from "./features/sippingcharge/sippingchargeSlice";
+import walletReducer from "./features/wallet/walletSlice";
+import reffrelReducer from "./features/reffrel/reffrelSlice";
+
 
 
 export const rootReducer = {
@@ -44,11 +47,8 @@ export const rootReducer = {
   subcategories: subcategoriesReducer,
   coupons: couponsReducer,
   pages: pagesReducer,
-  // sizes: sizesReducer,
-  // colors: colorsReducer,
   brands: brandsReducer,
   types: typesReducer,
-  // fabrics: fabricsReducer,
   productLabels: productLabelsReducer,
   wishlist: wishlistReducer,
   cart: cartReducer,
@@ -56,13 +56,18 @@ export const rootReducer = {
   payments: paymentReducer,
   reviews: reviewsReducer,
   address: addressReducer,
-  offers: offersReducer,
   faqs: faqsReducer,
   store: storeReducer,
   settings: settingReducer,
   results: resultReducer,
   dashboard: dashboardReducer,
   emails: emailsReducer,
-   slides: slideReducer,
+  slides: slideReducer,
   systemseting: SystemSettingsReducer,
+  about: aboutReducer,
+  popup: popupReducer,
+  consultationPage: consultationPageReducer,
+  sippingcharge: sippingchargeReducer,
+  wallet: walletReducer,
+  reffrel: reffrelReducer,
 };

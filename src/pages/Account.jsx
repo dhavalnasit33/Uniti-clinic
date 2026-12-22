@@ -1,15 +1,27 @@
-import React from "react";
+import React, { useEffect } from "react";
 import UserProfile from "../components/userAccount/UserProfile";
-// import AccountTabs from "../components/userAccount/AccountTabs";
-import AccountDetails from "../components/AccountDetails/AccountDetails";
-
+import { fetchPageBySlug } from "../features/pages/pagesThunk";
+import { useDispatch, useSelector } from "react-redux";
+import SEO from "../components/seo/seo";
 export default function MyAccount() {
-  return (
-    <div>
-      <UserProfile/>
-      {/* <AccountTabs /> */}
-      <AccountDetails/>
+  const dispatch = useDispatch();
+  const { pages } = useSelector((state) => state.pages);
+  const accountPage = pages?.find((page) => page.slug === "account");
 
-    </div>
+  useEffect(() => {
+    dispatch(fetchPageBySlug("account"));
+  }, [dispatch]);
+  return (
+    <>
+      <SEO
+        title={accountPage?.meta_title}
+        description={accountPage?.meta_description}
+        image={`${process.env.REACT_APP_API_URL_IMAGE}${accountPage?.seo_image}`}
+      />
+
+      <div>
+        <UserProfile />
+      </div>
+    </>
   );
 }
