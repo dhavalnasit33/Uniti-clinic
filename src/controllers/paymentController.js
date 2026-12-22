@@ -1,368 +1,28 @@
-// const Payment = require("../models/Payment");
-// const OrderItem = require("../models/OrderItem");
-// const Order = require("../models/Order");
-// const Product = require("../models/Product");
-// // const Razorpay = require("razorpay");
-// const razorpay = require("../config/razorpay");
-// const crypto = require("crypto");
-// const { sendResponse } = require("../utils/response");
-// const mongoose = require("mongoose");
-
-// // const razorpay = new Razorpay({
-// //   key_id: process.env.RAZORPAY_KEY_ID,
-// //   key_secret: process.env.RAZORPAY_KEY_SECRET,
-// // });
-
-// const createRazorpayOrder = async (req, res) => {
-//   try {
-//     const { amount, order_id } = req.body;
-
-//     const options = {
-//       amount: amount * 100,
-//       currency: "INR",
-//       receipt: "receipt_" + order_id,
-//     };
-
-//     const order = await razorpay.orders.create(options);
-
-//     sendResponse(res, true, order, "Razorpay order created");
-//   } catch (err) {
-//     console.log("RAZORPAY ERROR FULL:", err); // 👈 ADD THIS
-//     console.log("RAZORPAY ERROR MSG:", err.message);
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// const verifyRazorpayPayment = async (req, res) => {
-//   try {
-//     const {
-//       razorpay_order_id,
-//       razorpay_payment_id,
-//       razorpay_signature,
-//       order_id,
-//       user_id,
-//     } = req.body;
-
-//     const body = razorpay_order_id + "|" + razorpay_payment_id;
-
-//     const expectedSignature = crypto
-//       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-//       .update(body)
-//       .digest("hex");
-
-//     if (expectedSignature !== razorpay_signature) {
-//       return sendResponse(res, false, null, "Invalid signature");
-//     }
-
-//     // ✅ SAVE PAYMENT
-//     const payment = await Payment.create({
-//       user_id,
-//       order_id,
-//       payment_method: "Online",
-//       amount_paid: payment.amount / 100,
-//       transaction_id: razorpay_payment_id,
-//       status: "completed",
-//     });
-
-//     // ✅ UPDATE ORDER
-//     await Order.findByIdAndUpdate(order_id, {
-//       payment_status: "paid",
-//       transaction_id: razorpay_payment_id,
-//     });
-
-//     sendResponse(res, true, payment, "Payment verified");
-//   } catch (err) {
-//     sendResponse(
-//       res,
-//       false,
-//       null,
-//       err?.error?.description || err.message || "Payment error",
-//     );
-//   }
-// };
-
-// const razorpayWebhook = async (req, res) => {
-//   try {
-//     const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-
-//     const signature = req.headers["x-razorpay-signature"];
-
-//     const expected = crypto
-//       .createHmac("sha256", secret)
-//       // .update(req.body)
-//       .update(req.body.toString())
-//       .digest("hex");
-
-//     if (signature !== expected) {
-//       return res.status(400).send("Invalid webhook");
-//     }
-
-//     const event = JSON.parse(req.body);
-
-//     if (event.event === "payment.captured") {
-//       const payment = event.payload.payment.entity;
-
-//       // ✅ Update DB
-//       await Payment.findOneAndUpdate(
-//         { transaction_id: payment.id },
-//         { status: "completed" },
-//       );
-
-//       await Order.findOneAndUpdate(
-//         { transaction_id: payment.id },
-//         { payment_status: "paid" },
-//       );
-//     }
-
-//     res.status(200).send("OK");
-//   } catch (err) {
-//     res.status(500).send("Webhook error");
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // GET ALL PAYMENTS
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const getPayments = async (req, res) => {
-//   try {
-//     let {
-//       page = 1,
-//       limit = 10,
-//       search = "",
-//       isDownload = "false",
-//       status,
-//     } = req.query;
-
-//     const download = isDownload.toLowerCase() === "true";
-//     const userRole = req.user?.role;
-//     const userId = req.user?._id;
-//     const query = {};
-//     if (search) {
-//       query.$or = [{ transaction_id: { $regex: search, $options: "i" } }];
-//     }
-//     if (status && ["pending", "completed", "failed"].includes(status)) {
-//       query.status = status;
-//     }
-//     if (userRole === "admin") {
-//     } else if (userRole === "store_owner") {
-//       query.store_owner_id = userId;
-//     } else {
-//       return sendResponse(res, false, null, "Forbidden: Insufficient role");
-//     }
-//     if (download) {
-//       const payments = await Payment.find(query)
-//         .sort({ createdAt: -1 })
-//         .populate("order_id", "order_number total_price status payment_method")
-//         .populate("user_id", "name email")
-//         .populate("store_owner_id", "name email")
-//         .populate("coupon_id", "code discount_value");
-//       return sendResponse(res, true, { payments }, "All payments for download");
-//     }
-//     page = parseInt(page);
-//     limit = parseInt(limit);
-//     const total = await Payment.countDocuments(query);
-//     const payments = await Payment.find(query)
-//       .skip((page - 1) * limit)
-//       .limit(limit)
-//       .sort({ createdAt: -1 })
-//       .populate("order_id", "order_number total_price status payment_method")
-//       .populate("user_id", "name email")
-//       .populate("store_owner_id", "name email")
-//       .populate("coupon_id", "code discount_value");
-//     sendResponse(res, true, {
-//       payments,
-//       total,
-//       page,
-//       pages: Math.ceil(total / limit),
-//     });
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // GET PAYMENT BY ID
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const getPaymentById = async (req, res) => {
-//   try {
-//     const payment = await Payment.findById(req.params.id)
-//       .populate("order_id", "order_number total_price status payment_method")
-//       .populate("user_id", "name email")
-//       .populate("store_owner_id", "name email")
-//       .populate("coupon_id", "code discount_value");
-//     if (!payment) return sendResponse(res, false, null, "Payment not found");
-//     if (
-//       req.user?.role === "store_owner" &&
-//       payment.store_owner_id?._id?.toString() !== req.user._id.toString()
-//     ) {
-//       return sendResponse(res, false, null, "Forbidden: Not your payment");
-//     }
-//     sendResponse(res, true, payment, "Payment retrieved successfully");
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // CREATE PAYMENT
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const createPayment = async (req, res) => {
-//   try {
-//     const {
-//       user_id,
-//       order_id,
-//       store_owner_id,
-//       items,
-//       payment_method,
-//       amount_paid,
-//       discount_amount = 0,
-//       coupon_id,
-//       status,
-//       subtotal,
-//       taxes,
-//       shipping,
-//       total,
-//     } = req.body;
-//     let resolvedStoreOwnerId = store_owner_id || null;
-//     if (!resolvedStoreOwnerId && order_id) {
-//       try {
-//         const orderItems = await OrderItem.find({ order_id }).populate({
-//           path: "product_id",
-//           select: "createdBy",
-//         });
-//         if (orderItems.length > 0) {
-//           const createdBy = orderItems[0]?.product_id?.createdBy;
-//           if (createdBy) {
-//             resolvedStoreOwnerId = createdBy;
-//           }
-//         }
-//       } catch (e) {
-//         console.error("store_owner_id auto-resolve failed:", e.message);
-//       }
-//     }
-//     if (
-//       !resolvedStoreOwnerId &&
-//       items &&
-//       Array.isArray(items) &&
-//       items.length > 0
-//     ) {
-//       const firstItem = items[0];
-//       const createdBy =
-//         firstItem?.product_id?.createdBy?._id ||
-//         firstItem?.product_id?.createdBy ||
-//         null;
-//       if (createdBy) {
-//         resolvedStoreOwnerId = createdBy;
-//       }
-//     }
-//     const payment = new Payment({
-//       user_id,
-//       order_id,
-//       store_owner_id: resolvedStoreOwnerId,
-//       payment_method,
-//       amount_paid,
-//       discount_amount,
-//       coupon_id: coupon_id || null,
-//       status: status || "pending",
-//     });
-//     const savedPayment = await payment.save();
-//     sendResponse(res, true, savedPayment, "Payment created successfully");
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // UPDATE PAYMENT
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const updatePayment = async (req, res) => {
-//   try {
-//     const updatedPayment = await Payment.findByIdAndUpdate(
-//       req.params.id,
-//       req.body,
-//       { new: true },
-//     );
-//     if (!updatedPayment)
-//       return sendResponse(res, false, null, "Payment not found");
-//     sendResponse(res, true, updatedPayment, "Payment updated successfully");
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // DELETE PAYMENT
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const deletePayment = async (req, res) => {
-//   try {
-//     const deletedPayment = await Payment.findByIdAndDelete(req.params.id);
-//     if (!deletedPayment)
-//       return sendResponse(res, false, null, "Payment not found");
-//     sendResponse(res, true, null, "Payment deleted successfully");
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// // ═══════════════════════════════════════════════════════════════════════════════
-// // BULK DELETE PAYMENTS
-// // ═══════════════════════════════════════════════════════════════════════════════
-// const bulkDeletePayments = async (req, res) => {
-//   try {
-//     const { ids } = req.body;
-//     if (!Array.isArray(ids) || ids.length === 0)
-//       return sendResponse(res, false, null, "No IDs provided");
-//     const result = await Payment.deleteMany({ _id: { $in: ids } });
-//     sendResponse(
-//       res,
-//       true,
-//       { deletedCount: result.deletedCount },
-//       "Payments deleted successfully",
-//     );
-//   } catch (err) {
-//     sendResponse(res, false, null, err.message);
-//   }
-// };
-
-// module.exports = {
-//   createRazorpayOrder,
-//   razorpayWebhook,
-//   verifyRazorpayPayment,
-//   getPayments,
-//   getPaymentById,
-//   createPayment,
-//   updatePayment,
-//   deletePayment,
-//   bulkDeletePayments,
-// };
-
 const Payment = require("../models/Payment");
 const OrderItem = require("../models/OrderItem");
 const Order = require("../models/Order");
 const Product = require("../models/Product");
 const razorpay = require("../config/razorpay");
+const Wallet = require("../models/Wallet");
 const crypto = require("crypto");
 const axios = require("axios");
 const { sendResponse } = require("../utils/response");
 const mongoose = require("mongoose");
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// RAZORPAY - CREATE ORDER
-// ═══════════════════════════════════════════════════════════════════════════════
 const createRazorpayOrder = async (req, res) => {
   try {
     const { amount, order_id } = req.body;
 
     const options = {
-      amount: amount * 100,
+      amount: Math.round(Number(amount) * 100),
       currency: "INR",
       receipt: "receipt_" + order_id,
     };
 
     const order = await razorpay.orders.create(options);
+
     sendResponse(res, true, order, "Razorpay order created");
   } catch (err) {
-    console.log("RAZORPAY ERROR:", err.message);
     sendResponse(res, false, null, err.message);
   }
 };
@@ -370,6 +30,7 @@ const createRazorpayOrder = async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // RAZORPAY - VERIFY PAYMENT
 // ═══════════════════════════════════════════════════════════════════════════════
+
 const verifyRazorpayPayment = async (req, res) => {
   try {
     const {
@@ -377,11 +38,15 @@ const verifyRazorpayPayment = async (req, res) => {
       razorpay_payment_id,
       razorpay_signature,
       order_id,
-      user_id,
+      wallet_amount = 0,
+      orderData,
     } = req.body;
 
-    const body = razorpay_order_id + "|" + razorpay_payment_id;
+    if (!razorpay_payment_id) {
+      return sendResponse(res, false, null, "razorpay_payment_id missing");
+    }
 
+    const body = razorpay_order_id + "|" + razorpay_payment_id;
     const expectedSignature = crypto
       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
       .update(body)
@@ -391,17 +56,81 @@ const verifyRazorpayPayment = async (req, res) => {
       return sendResponse(res, false, null, "Invalid signature");
     }
 
-    await Order.findByIdAndUpdate(order_id, {
-      payment_status: "paid",
-      transaction_id: razorpay_payment_id,
-    });
+    let targetOrderId = order_id;
+    let order;
 
-    sendResponse(res, true, { razorpay_payment_id }, "Payment verified");
+    if (orderData) {
+      const { saveNewOrder } = require("./orderController");
+      order = await saveNewOrder(orderData);
+      targetOrderId = order._id;
+    } else {
+      order = await Order.findById(order_id);
+    }
+
+    if (!order) {
+      return sendResponse(res, false, null, "Order not found");
+    }
+
+    const { activateOrder } = require("./orderController");
+    order = await activateOrder(targetOrderId, razorpay_payment_id); // session hatavi
+
+    if (Number(wallet_amount) > 0) {
+      const wallet = await Wallet.findOne({ userId: order.user_id });
+
+      if (!wallet || wallet.balance < Number(wallet_amount)) {
+        return sendResponse(
+          res,
+          false,
+          null,
+          "Insufficient wallet balance at confirm time",
+        );
+      }
+
+      wallet.balance -= Number(wallet_amount);
+      wallet.totalUsed += Number(wallet_amount);
+      wallet.transactions.push({
+        type: "debit",
+        reason: "Used on Order",
+        points: Number(wallet_amount),
+        orderId: targetOrderId,
+        transaction_id: razorpay_payment_id,
+      });
+      await wallet.save();
+    }
+
+    const existingPayment = await Payment.findOne({ order_id: targetOrderId });
+    if (existingPayment) {
+      await Payment.findByIdAndUpdate(existingPayment._id, {
+        transaction_id: razorpay_payment_id,
+        status: "completed",
+      });
+    } else {
+      await Payment.create({
+        order_id: targetOrderId,
+        user_id: order.user_id,
+        payment_method: orderData
+          ? orderData.payment_method || "Razorpay"
+          : "Razorpay",
+        amount_paid:
+          order.payment_method === "partial_cod"
+            ? order.advance_amount || order.total_price
+            : order.total_price,
+        transaction_id: razorpay_payment_id,
+        status: "completed",
+        type: "order",
+      });
+    }
+
+    sendResponse(
+      res,
+      true,
+      { razorpay_payment_id, order_id: targetOrderId },
+      "Payment verified",
+    );
   } catch (err) {
     sendResponse(res, false, null, err?.error?.description || err.message);
   }
 };
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // RAZORPAY - WEBHOOK
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -438,432 +167,246 @@ const razorpayWebhook = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PHONEPE - CREATE PAYMENT
-// POST /api/payments/phonepe/initiate
-// Body: { amount, order_id, user_id, redirect_url }
-// ═══════════════════════════════════════════════════════════════════════════════
-// const createPhonePePayment = async (req, res) => {
-//   try {
-//     const { amount, order_id, user_id, redirect_url } = req.body;
+let phonePeToken = { value: null, expiresAt: 0 };
 
-//     const merchantId = process.env.PHONEPE_MERCHANT_ID;
-//     const saltKey = process.env.PHONEPE_SALT_KEY;
-//     const saltKeyIndex = process.env.PHONEPE_SALT_INDEX || "1";
-//     const isProduction = process.env.PHONEPE_ENV === "production";
+const getPhonePeToken = async () => {
+  if (phonePeToken.value && Date.now() < phonePeToken.expiresAt - 60000) {
+    return phonePeToken.value;
+  }
+  const isProduction = process.env.PHONEPE_ENV === "production";
+  const tokenUrl = isProduction
+    ? "https://api.phonepe.com/apis/identity-manager/v1/oauth/token"
+    : "https://api-preprod.phonepe.com/apis/pg-sandbox/v1/oauth/token";
 
-//     // PhonePe amount paisa ma hoy che (1 rupee = 100 paisa)
-//     const amountInPaisa = Math.round(amount * 100);
+  const params = new URLSearchParams({
+    client_id: process.env.PHONEPE_CLIENT_ID,
+    client_version: process.env.PHONEPE_CLIENT_VERSION,
+    client_secret: process.env.PHONEPE_CLIENT_SECRET,
+    grant_type: "client_credentials",
+  });
 
-//     // Unique merchant transaction ID
-//     const merchantTransactionId = `MT_${order_id}_${Date.now()}`;
+  const res = await axios.post(tokenUrl, params, {
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  });
 
-//     // PhonePe request payload
-//     const payload = {
-//       merchantId,
-//       merchantTransactionId,
-//       merchantUserId: `MU_${user_id}`,
-//       amount: amountInPaisa,
-//       redirectUrl: redirect_url,
-//       redirectMode: "REDIRECT", // POST redirect
-//       callbackUrl: `${process.env.BACKEND_URL}/api/payments/phonepe/callback`,
-//       mobileNumber: "", // optional
-//       paymentInstrument: {
-//         type: "PAY_PAGE", // PhonePe hosted page
-//       },
-//     };
-
-//     // Base64 encode payload
-//     const base64Payload = Buffer.from(JSON.stringify(payload)).toString(
-//       "base64",
-//     );
-
-//     // Checksum: SHA256(base64payload + "/pg/v1/pay" + saltKey) + "###" + saltKeyIndex
-//     const checksumString = base64Payload + "/pg/v1/pay" + saltKey;
-//     const sha256Hash = crypto
-//       .createHash("sha256")
-//       .update(checksumString)
-//       .digest("hex");
-//     const checksum = sha256Hash + "###" + saltKeyIndex;
-
-//     // PhonePe API URL
-//     const phonePeUrl = isProduction
-//       ? "https://api.phonepe.com/apis/hermes/pg/v1/pay"
-//       : "https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay";
-
-//     const response = await axios.post(
-//       phonePeUrl,
-//       { request: base64Payload },
-//       {
-//         headers: {
-//           "Content-Type": "application/json",
-//           "X-VERIFY": checksum,
-//         },
-//       },
-//     );
-
-//     if (!response.data.success) {
-//       return sendResponse(
-//         res,
-//         false,
-//         null,
-//         response.data.message || "PhonePe initiation failed",
-//       );
-//     }
-
-//     // PhonePe thi payment page URL aavse
-//     const paymentUrl =
-//       response.data?.data?.instrumentResponse?.redirectInfo?.url;
-
-//     if (!paymentUrl) {
-//       return sendResponse(res, false, null, "PhonePe payment URL missing");
-//     }
-
-//     // merchantTransactionId save karo — verify vakhte kaam avse
-//     await Order.findByIdAndUpdate(order_id, {
-//       merchant_transaction_id: merchantTransactionId,
-//     });
-
-//     sendResponse(
-//       res,
-//       true,
-//       { paymentUrl, merchantTransactionId },
-//       "PhonePe order created",
-//     );
-//   } catch (err) {
-//     console.error("PHONEPE CREATE ERROR:", err?.response?.data || err.message);
-//     sendResponse(res, false, null, err?.response?.data?.message || err.message);
-//   }
-// };
+  phonePeToken = {
+    value: res.data.access_token,
+    expiresAt: res.data.expires_at * 1000,
+  };
+  return phonePeToken.value;
+};
 
 const createPhonePePayment = async (req, res) => {
   try {
     const { amount, order_id, user_id, redirect_url } = req.body;
-
-    // ✅ Validation — missing fields early catch
     if (!amount || !order_id || !user_id || !redirect_url) {
-      return sendResponse(
-        res,
-        false,
-        null,
-        "Missing required fields: amount, order_id, user_id, redirect_url",
-      );
+      return sendResponse(res, false, null, "Missing required fields");
     }
 
-    const merchantId = process.env.PHONEPE_MERCHANT_ID;
-    const saltKey = process.env.PHONEPE_SALT_KEY;
-    const saltKeyIndex = process.env.PHONEPE_SALT_INDEX || "1";
     const isProduction = process.env.PHONEPE_ENV === "production";
+    const payUrl = isProduction
+      ? "https://api.phonepe.com/apis/pg/checkout/v2/pay"
+      : "https://api-preprod.phonepe.com/apis/pg-sandbox/checkout/v2/pay";
 
-    // ✅ Log for debug
-    console.log("PhonePe ENV:", {
-      merchantId,
-      saltKeyIndex,
-      isProduction,
-      amount,
-      order_id,
-    });
+    const merchantOrderId = `MO${Date.now()}`;
+    const token = await getPhonePeToken();
 
-    const amountInPaisa = Math.round(amount * 100);
-    const merchantTransactionId = `MT${order_id.toString().slice(-8)}${Date.now().toString().slice(-6)}`;
-
-    // ✅ Fix: mobileNumber દૂર કર્યો, merchantUserId safe format
     const payload = {
-      merchantId,
-      merchantTransactionId,
-      merchantUserId: `MU${user_id.toString().slice(-12)}`,
-      amount: amountInPaisa,
-      redirectUrl: redirect_url,
-      redirectMode: "REDIRECT",
-      callbackUrl: `${process.env.BACKEND_URL}/api/payments/phonepe/callback`,
-      paymentInstrument: {
-        type: "PAY_PAGE",
+      merchantOrderId,
+      amount: Math.round(amount * 100),
+      expireAfter: 1200,
+      metaInfo: { udf1: order_id.toString(), udf2: user_id.toString() },
+      paymentFlow: {
+        type: "PG_CHECKOUT",
+        message: "Order Payment",
+        merchantUrls: { redirectUrl: redirect_url },
       },
     };
 
-    console.log("PhonePe Payload:", JSON.stringify(payload));
-
-    const base64Payload = Buffer.from(JSON.stringify(payload)).toString(
-      "base64",
-    );
-    const checksumString = base64Payload + "/pg/v1/pay" + saltKey;
-    const sha256Hash = crypto
-      .createHash("sha256")
-      .update(checksumString)
-      .digest("hex");
-    const checksum = sha256Hash + "###" + saltKeyIndex;
-
-    const phonePeUrl = isProduction
-      ? "https://api.phonepe.com/apis/hermes/pg/v1/pay"
-      : "https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay";
-
-    console.log("Calling PhonePe URL:", phonePeUrl);
-
-    const response = await axios.post(
-      phonePeUrl,
-      { request: base64Payload },
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "X-VERIFY": checksum,
-          accept: "application/json",
-        },
+    const response = await axios.post(payUrl, payload, {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `O-Bearer ${token}`,
       },
-    );
+    });
 
-    console.log("PhonePe Response:", JSON.stringify(response.data));
-
-    if (!response.data.success) {
-      return sendResponse(
-        res,
-        false,
-        null,
-        response.data.message || "PhonePe initiation failed",
-      );
-    }
-
-    const paymentUrl =
-      response.data?.data?.instrumentResponse?.redirectInfo?.url;
-
-    if (!paymentUrl) {
-      return sendResponse(res, false, null, "PhonePe payment URL missing");
+    if (!response.data.redirectUrl) {
+      return sendResponse(res, false, null, "PhonePe initiation failed");
     }
 
     await Order.findByIdAndUpdate(order_id, {
-      merchant_transaction_id: merchantTransactionId,
+      merchant_transaction_id: merchantOrderId,
     });
 
     sendResponse(
       res,
       true,
-      { paymentUrl, merchantTransactionId },
+      {
+        paymentUrl: response.data.redirectUrl,
+        merchantTransactionId: merchantOrderId,
+      },
       "PhonePe order created",
     );
   } catch (err) {
-    console.error(
-      "PHONEPE CREATE ERROR FULL:",
-      err?.response?.data || err.message,
-    );
     sendResponse(res, false, null, err?.response?.data?.message || err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PHONEPE - VERIFY PAYMENT (frontend thi call thase after redirect)
-// POST /api/payments/phonepe/verify
-// Body: { merchantTransactionId, order_id }
-// ═══════════════════════════════════════════════════════════════════════════════
-// const verifyPhonePePayment = async (req, res) => {
-//   try {
-//     const { merchantTransactionId, order_id } = req.body;
-
-//     const merchantId   = process.env.PHONEPE_MERCHANT_ID;
-//     const saltKey      = process.env.PHONEPE_SALT_KEY;
-//     const saltKeyIndex = process.env.PHONEPE_SALT_INDEX || "1";
-//     const isProduction = process.env.PHONEPE_ENV === "production";
-
-//     // Checksum for status check
-//     const checksumString =
-//       `/pg/v1/status/${merchantId}/${merchantTransactionId}` + saltKey;
-//     const sha256Hash = crypto.createHash("sha256").update(checksumString).digest("hex");
-//     const checksum = sha256Hash + "###" + saltKeyIndex;
-
-//     const statusUrl = isProduction
-//       ? `https://api.phonepe.com/apis/hermes/pg/v1/status/${merchantId}/${merchantTransactionId}`
-//       : `https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/status/${merchantId}/${merchantTransactionId}`;
-
-//     const response = await axios.get(statusUrl, {
-//       headers: {
-//         "Content-Type": "application/json",
-//         "X-VERIFY": checksum,
-//         "X-MERCHANT-ID": merchantId,
-//       },
-//     });
-
-//     const paymentData = response.data?.data;
-//     const paymentSuccess =
-//       response.data?.success &&
-//       paymentData?.responseCode === "SUCCESS";
-
-//     if (!paymentSuccess) {
-//       return sendResponse(res, false, null, "PhonePe payment not successful");
-//     }
-
-//     const transactionId = paymentData?.transactionId || merchantTransactionId;
-
-//     // Order update karo
-//     await Order.findByIdAndUpdate(order_id, {
-//       payment_status: "paid",
-//       transaction_id: transactionId,
-//     });
-
-//     // Payment record update karo
-//     await Payment.findOneAndUpdate(
-//       { order_id },
-//       {
-//         status: "completed",
-//         transaction_id: transactionId,
-//         amount_paid: paymentData.amount / 100,
-//       }
-//     );
-
-//     sendResponse(res, true, { transactionId }, "PhonePe payment verified");
-//   } catch (err) {
-//     console.error("PHONEPE VERIFY ERROR:", err?.response?.data || err.message);
-//     sendResponse(res, false, null, err?.response?.data?.message || err.message);
-//   }
-// };
-
 const verifyPhonePePayment = async (req, res) => {
   try {
     let { merchantTransactionId, order_id } = req.body;
-
     if (!merchantTransactionId && order_id) {
       const order = await Order.findById(order_id).select(
         "merchant_transaction_id",
       );
-      if (!order?.merchant_transaction_id) {
+      if (!order) return sendResponse(res, false, null, "Order not found");
+      if (!order.merchant_transaction_id)
         return sendResponse(
           res,
           false,
           null,
-          "merchantTransactionId not found in order",
+          "merchant_transaction_id missing",
         );
-      }
       merchantTransactionId = order.merchant_transaction_id;
     }
-
-    if (!merchantTransactionId) {
+    if (!merchantTransactionId)
       return sendResponse(res, false, null, "merchantTransactionId required");
-    }
 
-    const merchantId = process.env.PHONEPE_MERCHANT_ID;
-    const saltKey = process.env.PHONEPE_SALT_KEY;
-    const saltKeyIndex = process.env.PHONEPE_SALT_INDEX || "1";
     const isProduction = process.env.PHONEPE_ENV === "production";
-
-    const checksumString =
-      `/pg/v1/status/${merchantId}/${merchantTransactionId}` + saltKey;
-    const sha256Hash = crypto
-      .createHash("sha256")
-      .update(checksumString)
-      .digest("hex");
-    const checksum = sha256Hash + "###" + saltKeyIndex;
-
     const statusUrl = isProduction
-      ? `https://api.phonepe.com/apis/hermes/pg/v1/status/${merchantId}/${merchantTransactionId}`
-      : `https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/status/${merchantId}/${merchantTransactionId}`;
+      ? `https://api.phonepe.com/apis/pg/checkout/v2/order/${merchantTransactionId}/status`
+      : `https://api-preprod.phonepe.com/apis/pg-sandbox/checkout/v2/order/${merchantTransactionId}/status`;
 
+    const token = await getPhonePeToken();
     const response = await axios.get(statusUrl, {
-      headers: {
-        "Content-Type": "application/json",
-        "X-VERIFY": checksum,
-        "X-MERCHANT-ID": merchantId,
-        accept: "application/json",
-      },
+      headers: { Authorization: `O-Bearer ${token}` },
     });
 
-    console.log("PhonePe Verify Response:", JSON.stringify(response.data));
-
-    const paymentData = response.data?.data;
-    const paymentSuccess =
-      response.data?.success && paymentData?.responseCode === "SUCCESS";
+    const data = response.data;
+    const paymentSuccess = data?.state === "COMPLETED";
 
     if (!paymentSuccess) {
       return sendResponse(
         res,
         false,
         null,
-        `PhonePe payment not successful: ${paymentData?.responseCode}`,
+        `PhonePe payment not successful: ${data?.state}`,
       );
     }
 
-    const transactionId = paymentData?.transactionId || merchantTransactionId;
+    const transactionId =
+      data?.paymentDetails?.[0]?.transactionId || merchantTransactionId;
+    const amountPaid = data?.amount ? data.amount / 100 : 0;
 
-    await Order.findByIdAndUpdate(order_id, {
-      payment_status: "paid",
-      transaction_id: transactionId,
-    });
+    const { activateOrder } = require("./orderController");
+    await activateOrder(order_id, transactionId);
 
-    await Payment.findOneAndUpdate(
-      { order_id },
-      {
+    const existingPayment = await Payment.findOne({ order_id });
+    if (existingPayment) {
+      await Payment.findByIdAndUpdate(existingPayment._id, {
         status: "completed",
         transaction_id: transactionId,
-        amount_paid: paymentData.amount / 100,
-      },
-    );
+        amount_paid: amountPaid,
+        payment_method: "PhonePe",
+      });
+    } else {
+      const order = await Order.findById(order_id);
+      await Payment.create({
+        order_id,
+        user_id: order?.user_id,
+        payment_method: "PhonePe",
+        amount_paid: amountPaid,
+        transaction_id: transactionId,
+        status: "completed",
+        type: "order",
+      });
+    }
 
-    sendResponse(res, true, { transactionId }, "PhonePe payment verified");
+    sendResponse(
+      res,
+      true,
+      { transactionId, amountPaid },
+      "PhonePe payment verified",
+    );
   } catch (err) {
-    console.error("PHONEPE VERIFY ERROR:", err?.response?.data || err.message);
     sendResponse(res, false, null, err?.response?.data?.message || err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PHONEPE - SERVER CALLBACK (PhonePe server thi aavse — webhook jevo)
-// POST /api/payments/phonepe/callback
-// ═══════════════════════════════════════════════════════════════════════════════
-const phonePeCallback = async (req, res) => {
+const phonePeWebhook = async (req, res) => {
   try {
-    const { response: encodedResponse } = req.body;
+    const authHeader = req.headers["authorization"] || "";
 
-    if (!encodedResponse) {
-      return res.status(400).send("No response from PhonePe");
-    }
-
-    // Decode base64 response
-    const decoded = JSON.parse(
-      Buffer.from(encodedResponse, "base64").toString("utf-8"),
-    );
-
-    const saltKey = process.env.PHONEPE_SALT_KEY;
-    const saltKeyIndex = process.env.PHONEPE_SALT_INDEX || "1";
-
-    // Verify checksum from PhonePe
-    const receivedChecksum = req.headers["x-verify"];
-    const computedHash = crypto
+    const expectedHash = crypto
       .createHash("sha256")
-      .update(encodedResponse + saltKey)
+      .update(
+        `${process.env.PHONEPE_WEBHOOK_USERNAME}:${process.env.PHONEPE_WEBHOOK_PASSWORD}`,
+      )
       .digest("hex");
-    const computedChecksum = computedHash + "###" + saltKeyIndex;
 
-    if (receivedChecksum !== computedChecksum) {
-      console.error("PhonePe callback checksum mismatch");
-      return res.status(400).send("Invalid checksum");
+    if (authHeader !== expectedHash) {
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid signature" });
     }
 
-    if (decoded?.code === "PAYMENT_SUCCESS") {
-      const txnId = decoded?.data?.transactionId;
-      const merchantTxnId = decoded?.data?.merchantTransactionId;
+    const event = req.body;
+    const payload = event?.payload;
+    const merchantOrderId = payload?.merchantOrderId;
+    const state = payload?.state;
 
-      // order_id merkle merchant transaction ID thi nikado
-      // Format: MT_{order_id}_{timestamp}
-      const order_id = merchantTxnId?.split("_")[1];
+    if (!merchantOrderId) {
+      return res.status(200).json({ success: true });
+    }
 
-      if (order_id) {
-        await Order.findByIdAndUpdate(order_id, {
-          payment_status: "paid",
-          transaction_id: txnId,
+    const order = await Order.findOne({
+      merchant_transaction_id: merchantOrderId,
+    });
+
+    if (!order) {
+      return res.status(200).json({ success: true });
+    }
+
+    if (state === "COMPLETED") {
+      const transactionId =
+        payload?.paymentDetails?.[0]?.transactionId || merchantOrderId;
+      const amountPaid = payload?.amount ? payload.amount / 100 : 0;
+
+      const { activateOrder } = require("./orderController");
+      await activateOrder(order._id, transactionId);
+
+      const existingPayment = await Payment.findOne({ order_id: order._id });
+      if (existingPayment) {
+        await Payment.findByIdAndUpdate(existingPayment._id, {
+          status: "completed",
+          transaction_id: transactionId,
+          amount_paid: amountPaid,
         });
-        await Payment.findOneAndUpdate(
-          { order_id },
-          { status: "completed", transaction_id: txnId },
-        );
+      } else {
+        await Payment.create({
+          order_id: order._id,
+          user_id: order.user_id,
+          payment_method: "PhonePe",
+          amount_paid: amountPaid,
+          transaction_id: transactionId,
+          status: "completed",
+          type: "order",
+        });
       }
+    } else if (state === "FAILED") {
+      await Payment.findOneAndUpdate(
+        { order_id: order._id },
+        { status: "failed" },
+      );
     }
 
-    res.status(200).send("OK");
+    res.status(200).json({ success: true });
   } catch (err) {
-    console.error("PHONEPE CALLBACK ERROR:", err.message);
-    res.status(500).send("Callback error");
+    console.error("PhonePe webhook error:", err.message);
+    res.status(200).json({ success: true });
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// GET ALL PAYMENTS
-// ═══════════════════════════════════════════════════════════════════════════════
 const getPayments = async (req, res) => {
   try {
     let {
@@ -872,6 +415,7 @@ const getPayments = async (req, res) => {
       search = "",
       isDownload = "false",
       status,
+      type,
     } = req.query;
 
     const download = isDownload.toLowerCase() === "true";
@@ -884,9 +428,13 @@ const getPayments = async (req, res) => {
     if (status && ["pending", "completed", "failed"].includes(status)) {
       query.status = status;
     }
+    if (
+      type &&
+      ["order", "wallet_recharge", "book_consultation"].includes(type)
+    ) {
+      query.type = type;
+    }
     if (userRole === "admin") {
-    } else if (userRole === "store_owner") {
-      query.store_owner_id = userId;
     } else {
       return sendResponse(res, false, null, "Forbidden: Insufficient role");
     }
@@ -895,8 +443,8 @@ const getPayments = async (req, res) => {
         .sort({ createdAt: -1 })
         .populate("order_id", "order_number total_price status payment_method")
         .populate("user_id", "name email")
-        .populate("store_owner_id", "name email")
-        .populate("coupon_id", "code discount_value");
+        .populate("coupon_id", "code discount_value")
+        .populate("booking_id", "type slot_date slot_time product_title");
       return sendResponse(res, true, { payments }, "All payments for download");
     }
     page = parseInt(page);
@@ -908,8 +456,8 @@ const getPayments = async (req, res) => {
       .sort({ createdAt: -1 })
       .populate("order_id", "order_number total_price status payment_method")
       .populate("user_id", "name email")
-      .populate("store_owner_id", "name email")
-      .populate("coupon_id", "code discount_value");
+      .populate("coupon_id", "code discount_value")
+      .populate("booking_id", "type slot_date slot_time product_title");
     sendResponse(res, true, {
       payments,
       total,
@@ -921,88 +469,44 @@ const getPayments = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// GET PAYMENT BY ID
-// ═══════════════════════════════════════════════════════════════════════════════
 const getPaymentById = async (req, res) => {
   try {
     const payment = await Payment.findById(req.params.id)
       .populate("order_id", "order_number total_price status payment_method")
       .populate("user_id", "name email")
-      .populate("store_owner_id", "name email")
       .populate("coupon_id", "code discount_value");
     if (!payment) return sendResponse(res, false, null, "Payment not found");
-    if (
-      req.user?.role === "store_owner" &&
-      payment.store_owner_id?._id?.toString() !== req.user._id.toString()
-    ) {
-      return sendResponse(res, false, null, "Forbidden: Not your payment");
-    }
     sendResponse(res, true, payment, "Payment retrieved successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// CREATE PAYMENT
-// ═══════════════════════════════════════════════════════════════════════════════
 const createPayment = async (req, res) => {
   try {
     const {
       user_id,
       order_id,
-      store_owner_id,
-      items,
       payment_method,
       amount_paid,
       discount_amount = 0,
       coupon_id,
       status,
-      subtotal,
-      taxes,
-      shipping,
-      total,
+      transaction_id,
     } = req.body;
 
-    let resolvedStoreOwnerId = store_owner_id || null;
-    if (!resolvedStoreOwnerId && order_id) {
-      try {
-        const orderItems = await OrderItem.find({ order_id }).populate({
-          path: "product_id",
-          select: "createdBy",
-        });
-        if (orderItems.length > 0) {
-          const createdBy = orderItems[0]?.product_id?.createdBy;
-          if (createdBy) resolvedStoreOwnerId = createdBy;
-        }
-      } catch (e) {
-        console.error("store_owner_id auto-resolve failed:", e.message);
-      }
-    }
-    if (
-      !resolvedStoreOwnerId &&
-      items &&
-      Array.isArray(items) &&
-      items.length > 0
-    ) {
-      const firstItem = items[0];
-      const createdBy =
-        firstItem?.product_id?.createdBy?._id ||
-        firstItem?.product_id?.createdBy ||
-        null;
-      if (createdBy) resolvedStoreOwnerId = createdBy;
-    }
+    const type = "order";
 
     const payment = new Payment({
       user_id,
       order_id,
-      store_owner_id: resolvedStoreOwnerId,
       payment_method,
       amount_paid,
       discount_amount,
       coupon_id: coupon_id || null,
       status: status || "pending",
+      transaction_id: transaction_id || "",
+      type,
     });
 
     const savedPayment = await payment.save();
@@ -1012,15 +516,12 @@ const createPayment = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// UPDATE PAYMENT
-// ═══════════════════════════════════════════════════════════════════════════════
 const updatePayment = async (req, res) => {
   try {
     const updatedPayment = await Payment.findByIdAndUpdate(
       req.params.id,
       req.body,
-      { new: true },
+      { returnDocument: "after" },
     );
     if (!updatedPayment)
       return sendResponse(res, false, null, "Payment not found");
@@ -1030,9 +531,6 @@ const updatePayment = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DELETE PAYMENT
-// ═══════════════════════════════════════════════════════════════════════════════
 const deletePayment = async (req, res) => {
   try {
     const deletedPayment = await Payment.findByIdAndDelete(req.params.id);
@@ -1044,9 +542,6 @@ const deletePayment = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// BULK DELETE PAYMENTS
-// ═══════════════════════════════════════════════════════════════════════════════
 const bulkDeletePayments = async (req, res) => {
   try {
     const { ids } = req.body;
@@ -1064,17 +559,102 @@ const bulkDeletePayments = async (req, res) => {
   }
 };
 
+const markPaymentFailed = async (req, res) => {
+  try {
+    const {
+      order_id,
+      booking_id,
+      user_id,
+      payment_method,
+      amount,
+      type,
+      reason,
+      transaction_id,
+      razorpay_order_id,
+      error_code,
+    } = req.body;
+
+    let finalAmount = amount;
+    if (order_id && !finalAmount) {
+      const order = await Order.findById(order_id);
+      if (order) {
+        finalAmount = order.total_price;
+      }
+    }
+
+    if (!user_id || !finalAmount) {
+      return sendResponse(res, false, null, "user_id and amount are required");
+    }
+
+    let payment;
+    if (order_id) {
+      const existingPayment = await Payment.findOne({
+        order_id,
+        status: "pending",
+      });
+      if (existingPayment) {
+        existingPayment.status = "failed";
+        if (transaction_id) existingPayment.transaction_id = transaction_id;
+        payment = await existingPayment.save();
+      }
+    }
+
+    if (!payment) {
+      if (transaction_id) {
+        const existing = await Payment.findOne({
+          transaction_id,
+          status: "failed",
+        });
+        if (existing) {
+          return sendResponse(res, true, existing, "Already recorded");
+        }
+      }
+
+      payment = await Payment.create({
+        order_id: order_id || null,
+        booking_id: booking_id || null,
+        user_id,
+        payment_method: payment_method || "Razorpay",
+        amount_paid: finalAmount,
+        status: "failed",
+        transaction_id: transaction_id || "",
+        type: type || "order",
+      });
+    }
+
+    if (order_id) {
+      const order = await Order.findById(order_id);
+      if (order && order.payment_status !== "paid") {
+        if (order.payment_method === "partial_cod") {
+          order.payment_status = "pending";
+          await order.save();
+          console.log(`Order ${order_id} kept as Payment Pending.`);
+        } else {
+          await OrderItem.deleteMany({ order_id });
+          await Order.findByIdAndDelete(order_id);
+          console.log(`Order ${order_id} deleted because payment failed.`);
+        }
+      }
+    }
+
+    sendResponse(res, true, payment, "Payment marked as failed");
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
 module.exports = {
   createRazorpayOrder,
   razorpayWebhook,
   verifyRazorpayPayment,
   createPhonePePayment,
   verifyPhonePePayment,
-  phonePeCallback,
+  phonePeWebhook,
   getPayments,
   getPaymentById,
   createPayment,
   updatePayment,
   deletePayment,
   bulkDeletePayments,
+  markPaymentFailed,
 };

@@ -26,8 +26,8 @@ const getDashboard = async (req, res) => {
     }
 
     const userFilter = isAdmin
-      ? { role: "store_user" }
-      : { role: "store_user", domain: storeDomain };
+      ? { role: "user" }
+      : { role: "user", domain: storeDomain };
 
     const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const currentMonthEnd = new Date(
@@ -232,7 +232,6 @@ const getDashboard = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Dashboard error:", error);
     return sendResponse(res, false, null, error.message);
   }
 };
@@ -255,7 +254,6 @@ const getDashboardcount = async (req, res) => {
       totalRevenue,
     });
   } catch (error) {
-    console.error("Dashboard error:", error);
     return sendResponse(res, false, null, error.message);
   }
 };

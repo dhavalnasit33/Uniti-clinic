@@ -20,6 +20,7 @@ const settingSchema = new mongoose.Schema(
 
     site_name: { type: String },
     logo_url: { type: String },
+    hoverlogoUrl: { type: String },
     favicon_url: { type: String },
     primary_color: { type: String },
     secondary_color: { type: String },
@@ -47,6 +48,11 @@ const settingSchema = new mongoose.Schema(
     social_links: [socialLinkSchema],
     custom_css: { type: String },
     custom_js: { type: String },
+
+    website_status: {
+      type: Boolean,
+      default: true,
+    },
   },
   { timestamps: true },
 );

@@ -4,16 +4,7 @@ const { sendResponse } = require("../utils/response");
 // ─────────────────────────────────────────────────────────
 // Helper: Role based store filter
 // ─────────────────────────────────────────────────────────
-const buildStoreFilter = (req) => {
-  if (req.user?.role === "admin") return {};
-  if (req.user?.role === "store_owner") {
-    return { storeId: req.user.storeId };
-  }
-  if (req.storeFilter?.storeId) {
-    return { storeId: req.storeFilter.storeId };
-  }
-  return {};
-};
+const buildStoreFilter = () => ({});
 
 // ═══════════════════════════════════════════════════════
 // GET /pages
@@ -70,14 +61,15 @@ const getPageBySlug = async (req, res) => {
     if (!slug) return sendResponse(res, false, null, "Slug is required");
 
     const query = { slug, status: "active" };
+    const page = await Page.findOne(query);
 
-    if (req.storeFilter?.storeId) {
-      query.storeId = req.storeFilter.storeId;
+    if (!page) {
+      return sendResponse(res, false, null, "Page not found");
     }
 
-    const page = await Page.findOne(query);
-    if (!page) return sendResponse(res, false, null, "Page not found");
-
+    if (page.slug === "home") {
+      page.home_sections.sort((a, b) => a.order - b.order);
+    }
     sendResponse(res, true, page, "Page retrieved by slug");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -105,12 +97,6 @@ const createPage = async (req, res) => {
   try {
     const data = { ...req.body };
 
-    if (req.user.role === "admin") {
-      data.storeId = data.storeId || null;
-    } else {
-      data.storeId = req.user.storeId;
-    }
-
     if (!data.slug && data.page_name) {
       data.slug = data.page_name
         .toLowerCase()
@@ -118,20 +104,19 @@ const createPage = async (req, res) => {
         .replace(/(^-|-$)+/g, "");
     }
 
-    if (data.storeId) {
-      const existing = await Page.findOne({
-        slug: data.slug,
-        storeId: data.storeId,
-      });
-      if (existing) {
-        return sendResponse(
-          res,
-          false,
-          null,
-          `Page with slug "${data.slug}" already exists in your store. Please use a different page name.`,
-        );
-      }
+    const existing = await Page.findOne({
+      slug: data.slug,
+    });
+
+    if (existing) {
+      return sendResponse(
+        res,
+        false,
+        null,
+        `Page with slug "${data.slug}" already exists.`,
+      );
     }
+
     if (Array.isArray(data.sections)) {
       data.sections = data.sections.filter(
         (sec) =>
@@ -142,7 +127,12 @@ const createPage = async (req, res) => {
           (Array.isArray(sec.slides) && sec.slides.length > 0),
       );
     }
-
+    if (data.slug === "home" && Array.isArray(data.home_sections)) {
+      data.home_sections = data.home_sections.map((item, index) => ({
+        ...item,
+        order: index + 1,
+      }));
+    }
     const page = new Page(data);
     const saved = await page.save();
     sendResponse(res, true, saved, "Page created successfully");
@@ -165,36 +155,22 @@ const createPage = async (req, res) => {
 const updatePage = async (req, res) => {
   try {
     const data = { ...req.body };
+    delete data.slug;
     const filter = { _id: req.params.id, ...buildStoreFilter(req) };
 
-    delete data.storeId;
-
-    if (!data.slug && data.page_name) {
-      data.slug = data.page_name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)+/g, "");
-    }
-
-    // ─────────────────────────────────────────────────
-    // Duplicate slug check — same store ma bija page ma
-    // ─────────────────────────────────────────────────
     if (data.slug) {
-      const currentPage = await Page.findOne(filter);
-      if (currentPage && currentPage.storeId) {
-        const duplicate = await Page.findOne({
-          slug: data.slug,
-          storeId: currentPage.storeId,
-          _id: { $ne: req.params.id },
-        });
-        if (duplicate) {
-          return sendResponse(
-            res,
-            false,
-            null,
-            `Page with slug "${data.slug}" already exists in your store. Please use a different page name.`,
-          );
-        }
+      const duplicate = await Page.findOne({
+        slug: data.slug,
+        _id: { $ne: req.params.id },
+      });
+
+      if (duplicate) {
+        return sendResponse(
+          res,
+          false,
+          null,
+          `Page with slug "${data.slug}" already exists.`,
+        );
       }
     }
 
@@ -209,8 +185,17 @@ const updatePage = async (req, res) => {
       );
     }
 
+    const page = await Page.findById(req.params.id);
+
+    if (page && page.slug === "home" && Array.isArray(data.home_sections)) {
+      data.home_sections = data.home_sections.map((item, index) => ({
+        ...item,
+        order: index + 1,
+      }));
+    }
+
     const updated = await Page.findOneAndUpdate(filter, data, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
 
@@ -240,7 +225,13 @@ const updatePageStatus = async (req, res) => {
     }
 
     const filter = { _id: req.params.id, ...buildStoreFilter(req) };
-    const page = await Page.findOneAndUpdate(filter, { status }, { new: true });
+    const page = await Page.findOneAndUpdate(
+      filter,
+      { status },
+      {
+        returnDocument: "after",
+      },
+    );
     if (!page) return sendResponse(res, false, null, "Page not found");
 
     sendResponse(res, true, page, "Status updated");
@@ -269,7 +260,8 @@ const deletePage = async (req, res) => {
 const bulkDeletePages = async (req, res) => {
   try {
     const { ids } = req.body;
-    if (!Array.isArray(ids) || ids.length === 0) return sendResponse(res, false, null, "No IDs provided");
+    if (!Array.isArray(ids) || ids.length === 0)
+      return sendResponse(res, false, null, "No IDs provided");
 
     const filter = {
       _id: { $in: ids },

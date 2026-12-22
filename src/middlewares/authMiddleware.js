@@ -26,6 +26,10 @@ const authMiddleware = async (req, res, next) => {
     req.user = user;
     next();
   } catch (err) {
+    if (err.name === "TokenExpiredError") {
+      return sendResponse(res, false, null, "Unauthorized: Token Expired");
+    }
+
     return sendResponse(res, false, null, "Unauthorized: Invalid token");
   }
 };
@@ -40,7 +44,7 @@ const authorizeRoles =
     next();
   };
 
-const roleHierarchy = { store_user: 1, store_owner: 2, admin: 3 };
+const roleHierarchy = { store_user: 1, admin: 2 };
 
 const authorizeMinRole = (minRole) => (req, res, next) => {
   if (!req.user)
@@ -53,18 +57,28 @@ const authorizeMinRole = (minRole) => (req, res, next) => {
 const checkStoreOwnership = async (req, res, next) => {
   if (!req.user) return sendResponse(res, false, null, "Unauthorized: No user");
   if (req.user.role === "admin") return next();
-  if (req.user.role === "store_owner") {
-    const requestedStoreId = req.params.storeId || req.params.id;
-    if (requestedStoreId && req.user.storeId?.toString() !== requestedStoreId)
-      return sendResponse(
-        res,
-        false,
-        null,
-        "Forbidden: You can only access your own store",
-      );
-    return next();
-  }
   return sendResponse(res, false, null, "Forbidden: Insufficient role");
+};
+
+const optionalAuthMiddleware = (req, res, next) => {
+  try {
+    const token =
+      req.headers.authorization?.split(" ")[1] || req.cookies?.token;
+
+    if (!token) {
+      req.user = null;
+      return next();
+    }
+
+    const jwt = require("jsonwebtoken");
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    req.user = { ...decoded, _id: decoded.id || decoded._id };
+    next();
+  } catch (err) {
+    req.user = null;
+    next();
+  }
 };
 
 module.exports = {
@@ -72,4 +86,5 @@ module.exports = {
   authorizeRoles,
   authorizeMinRole,
   checkStoreOwnership,
+  optionalAuthMiddleware,
 };

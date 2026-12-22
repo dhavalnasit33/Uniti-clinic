@@ -5,10 +5,21 @@ const OrderItem = require("../models/OrderItem");
 const Packing = require("../models/paking");
 const ProductVariant = require("../models/ProductVariant");
 const Product = require("../models/Product");
+const Bookconsaltion = require("../models/Bookconsaltans");
+const User = require("../models/User");
+const walletService = require("../services/walletService");
 const { sendResponse } = require("../utils/response");
+
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
 const bwipjs = require("bwip-js");
+const {
+  syncOrderToIthink,
+  trackIthinkAWB,
+  mapIthinkStatus,
+  checkPincodeServiceability,
+} = require("../services/ithinkLogistics");
+
 const {
   sendOrderPlaced,
   sendOrderConfirmed,
@@ -19,6 +30,10 @@ const {
   sendOrderDelivered,
   sendOrderCancelled,
   sendOrderRTO,
+  sendReturnRequested,
+  sendReturnDecision,
+  sendRefundProcessed,
+
   sendAdminNewOrder,
   sendAdminOrderConfirmed,
   sendAdminOrderPacked,
@@ -28,15 +43,16 @@ const {
   sendAdminOrderDelivered,
   sendAdminOrderCancelled,
   sendAdminOrderRTO,
+  sendAdminReturnRequested,
+  sendAdminReturnDecision,
+  sendAdminRefundProcessed,
 } = require("../utils/orderEmailService");
-
 
 const safeString = (val) => {
   if (typeof val === "string") return val.trim();
   if (typeof val === "number") return String(val);
   return "";
 };
-
 
 const safeObjectIdArray = (val) => {
   const str = safeString(val);
@@ -47,10 +63,7 @@ const safeObjectIdArray = (val) => {
     .filter((id) => mongoose.Types.ObjectId.isValid(id))
     .map((id) => new mongoose.Types.ObjectId(id));
 };
-
 const safeArray = (val) => (Array.isArray(val) ? val : []);
-
-
 const getCustomerInfo = (order) => {
   const email = order.user_id?.email || null;
   const name =
@@ -59,11 +72,9 @@ const getCustomerInfo = (order) => {
     "Customer";
   return { email, name };
 };
-
 const pushHistory = (order, status, changedBy = "admin", note = "") => {
   order.status_history.push({ status, changed_by: changedBy, note });
 };
-
 const getTrackingUrl = (partner, awb) => {
   const safeAwb = safeString(awb);
   const urls = {
@@ -74,7 +85,6 @@ const getTrackingUrl = (partner, awb) => {
   };
   return urls[safeString(partner)] || "";
 };
-
 const isDiscountValid = (discount) => {
   const now = new Date();
   return (
@@ -83,6 +93,22 @@ const isDiscountValid = (discount) => {
     discount.start_date <= now &&
     discount.end_date >= now
   );
+};
+
+const getEmailItems = async (orderId) => {
+  try {
+    const items = await OrderItem.find({ order_id: orderId })
+      .populate("product_id", "name")
+      .populate("variant_id", "sku");
+    return items.map((it) => ({
+      name: it.product_id?.name || (it.is_gift ? "Gift Item" : "Product"),
+      sku: it.variant_id?.sku || "",
+      quantity: it.quantity,
+      price: it.price_at_order,
+    }));
+  } catch (_) {
+    return [];
+  }
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -105,19 +131,12 @@ const getOrders = async (req, res) => {
       minPrice,
       maxPrice,
     } = req.query;
-
     page = parseInt(page, 10);
     limit = parseInt(limit, 10);
-
-    // Guard against NaN from bad query params
     if (isNaN(page) || page < 1) page = 1;
     if (isNaN(limit) || limit < 1) limit = 10;
-
-    // FIX CWE-1287: safeString before .toLowerCase()
     const download = safeString(isDownload).toLowerCase() === "true";
-
     const role = req.user?.role;
-
     if (role === "store_user") {
       return sendResponse(
         res,
@@ -126,18 +145,8 @@ const getOrders = async (req, res) => {
         "Forbidden: Use /orders/public instead",
       );
     }
-
-    const orderMatch = {};
-
-    // FIX CWE-1287: safeString before using search in regex
     const safeSearch = safeString(search);
-    if (safeSearch) {
-      orderMatch.$or = [
-        { status: { $regex: safeSearch, $options: "i" } },
-        { order_number: { $regex: safeSearch, $options: "i" } },
-      ];
-    }
-
+    const orderMatch = {};
     const validStatuses = [
       "pending",
       "processing",
@@ -155,15 +164,12 @@ const getOrders = async (req, res) => {
     if (safeStatus && validStatuses.includes(safeStatus)) {
       orderMatch.status = safeStatus;
     }
-
     if (user && role === "admin") {
-      // FIX CWE-1287 Ln 153: safeObjectIdArray handles type check + split safely
       const userArray = safeObjectIdArray(user);
       if (userArray.length > 0) {
         orderMatch.user_id = { $in: userArray };
       }
     }
-
     if (startDate || endDate) {
       orderMatch.createdAt = {};
       if (startDate) {
@@ -175,7 +181,6 @@ const getOrders = async (req, res) => {
         if (!isNaN(d.getTime())) orderMatch.createdAt.$lte = d;
       }
     }
-
     if (minPrice || maxPrice) {
       orderMatch.total_price = {};
       const min = Number(minPrice);
@@ -183,40 +188,22 @@ const getOrders = async (req, res) => {
       if (minPrice && !isNaN(min)) orderMatch.total_price.$gte = min;
       if (maxPrice && !isNaN(max)) orderMatch.total_price.$lte = max;
     }
-
     const itemMatch = {};
-
     if (product) {
-      // FIX CWE-1287 Ln 153: safeObjectIdArray replaces manual .split(",")
       const productArray = safeObjectIdArray(product);
-      if (productArray.length > 0) {
-        itemMatch.product_id = { $in: productArray };
-      }
+      if (productArray.length > 0) itemMatch.product_id = { $in: productArray };
     }
-
-    if (color) {
-      // FIX CWE-1287 Ln 159: safeObjectIdArray replaces manual .split(",")
-      const colorArray = safeObjectIdArray(color);
-      if (colorArray.length > 0) {
-        itemMatch["variant_id.color_id"] = { $in: colorArray };
-      }
-    }
-
     if (size) {
-      // FIX CWE-1287 Ln 165: safeObjectIdArray replaces manual .split(",")
       const sizeArray = safeObjectIdArray(size);
-      if (sizeArray.length > 0) {
+      if (sizeArray.length > 0)
         itemMatch["variant_id.size_id"] = { $in: sizeArray };
-      }
     }
-
     if (role === "store_owner") {
       const ownerProducts = await Product.find(
         { createdBy: req.user._id },
         { _id: 1 },
       );
       const ownerProductIds = ownerProducts.map((p) => p._id);
-
       if (ownerProductIds.length === 0) {
         return sendResponse(res, true, {
           orders: [],
@@ -225,7 +212,6 @@ const getOrders = async (req, res) => {
           pages: 0,
         });
       }
-
       const ownerOrderItems = await OrderItem.find(
         { product_id: { $in: ownerProductIds } },
         { order_id: 1 },
@@ -233,7 +219,6 @@ const getOrders = async (req, res) => {
       const ownerOrderIds = [
         ...new Set(ownerOrderItems.map((oi) => oi.order_id.toString())),
       ].map((id) => new mongoose.Types.ObjectId(id));
-
       if (ownerOrderIds.length === 0) {
         return sendResponse(res, true, {
           orders: [],
@@ -242,12 +227,39 @@ const getOrders = async (req, res) => {
           pages: 0,
         });
       }
-
       orderMatch._id = { $in: ownerOrderIds };
     }
-
+    const searchStage = safeSearch
+      ? [
+          {
+            $match: {
+              $or: [
+                { order_number: { $regex: safeSearch, $options: "i" } },
+                { "user.name": { $regex: safeSearch, $options: "i" } },
+                { "user.email": { $regex: safeSearch, $options: "i" } },
+                {
+                  "shippingAddress.phone": {
+                    $regex: safeSearch,
+                    $options: "i",
+                  },
+                },
+              ],
+            },
+          },
+        ]
+      : [];
     const pipeline = [
       { $match: orderMatch },
+      {
+        $lookup: {
+          from: "users",
+          localField: "user_id",
+          foreignField: "_id",
+          as: "user",
+        },
+      },
+      { $unwind: { path: "$user", preserveNullAndEmptyArrays: true } },
+      ...searchStage,
       {
         $lookup: {
           from: "orderitems",
@@ -295,6 +307,14 @@ const getOrders = async (req, res) => {
           ],
         },
       },
+      { $sort: { createdAt: -1 } },
+    ];
+    if (!download) {
+      pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
+    }
+    const orders = await Order.aggregate(pipeline);
+    const countPipeline = [
+      { $match: orderMatch },
       {
         $lookup: {
           from: "users",
@@ -304,20 +324,11 @@ const getOrders = async (req, res) => {
         },
       },
       { $unwind: { path: "$user", preserveNullAndEmptyArrays: true } },
-      { $sort: { createdAt: -1 } },
-    ];
-
-    if (!download) {
-      pipeline.push({ $skip: (page - 1) * limit }, { $limit: limit });
-    }
-
-    const orders = await Order.aggregate(pipeline);
-    const totalCountAgg = await Order.aggregate([
-      { $match: orderMatch },
+      ...searchStage,
       { $count: "total" },
-    ]);
+    ];
+    const totalCountAgg = await Order.aggregate(countPipeline);
     const total = totalCountAgg[0]?.total || 0;
-
     sendResponse(res, true, {
       orders,
       total,
@@ -329,28 +340,21 @@ const getOrders = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// 1B. GET PUBLIC USER ORDERS — store_user only sees their OWN orders
-// ═══════════════════════════════════════════════════════════════════════════════
 const getPublicUserOrders = async (req, res) => {
   try {
     const userId = req.user?._id;
     if (!userId) {
       return sendResponse(res, false, null, "Unauthorized");
     }
-
     let { page = 1, limit = 5, search = "" } = req.query;
     page = parseInt(page, 10);
     limit = parseInt(limit, 10);
     if (isNaN(page) || page < 1) page = 1;
     if (isNaN(limit) || limit < 1) limit = 5;
-
     const safeSearch = safeString(search);
-
     const orderMatch = {
       user_id: new mongoose.Types.ObjectId(userId),
     };
-
     if (safeSearch) {
       orderMatch.$and = [
         { user_id: new mongoose.Types.ObjectId(userId) },
@@ -363,7 +367,6 @@ const getPublicUserOrders = async (req, res) => {
       ];
       delete orderMatch.user_id;
     }
-
     const pipeline = [
       { $match: orderMatch },
       {
@@ -416,15 +419,12 @@ const getPublicUserOrders = async (req, res) => {
       { $skip: (page - 1) * limit },
       { $limit: limit },
     ];
-
     const orders = await Order.aggregate(pipeline);
-
     const totalCountAgg = await Order.aggregate([
       { $match: orderMatch },
       { $count: "total" },
     ]);
     const total = totalCountAgg[0]?.total || 0;
-
     sendResponse(res, true, {
       orders,
       total,
@@ -477,10 +477,6 @@ const getOrderById = async (req, res) => {
       .populate("product_id", "name price sku")
       .populate({
         path: "variant_id",
-        populate: [
-          { path: "color_id", select: "name" },
-          { path: "size_id", select: "name" },
-        ],
       });
 
     sendResponse(res, true, { order, items }, "Order retrieved successfully");
@@ -488,51 +484,129 @@ const getOrderById = async (req, res) => {
     sendResponse(res, false, null, err.message);
   }
 };
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // 3. CREATE ORDER
 // ═══════════════════════════════════════════════════════════════════════════════
-const createOrder = async (req, res) => {
-  try {
-    const {
-      user_id,
-      coupon_id,
-      shippingAddress,
-      payment_method = "COD",
-      transaction_id,
-    } = req.body;
+const saveNewOrder = async (orderData, session = null) => {
+  const {
+    user_id,
+    coupon_id,
+    shippingAddress,
+    payment_method = "COD",
+    advance_amount = 0,
+    transaction_id,
+    shipping_charge = 0,
+    coupon_discount = 0,
+    subtotal = 0,
+    total_price,
+    items: rawItems,
+  } = orderData;
 
-    const items = safeArray(req.body.items);
-    if (!items.length) {
-      return sendResponse(res, false, null, "No items provided");
+  const pincode = shippingAddress?.pincode;
+  if (!pincode) {
+    throw new Error("Pincode is required");
+  }
+  const serviceCheck = await checkPincodeServiceability(pincode);
+  if (!serviceCheck.serviceable) {
+    throw new Error("Service not available in your pincode");
+  }
+
+  const items = safeArray(rawItems);
+  if (!items.length) {
+    throw new Error("No items provided");
+  }
+  let calculatedProductTotal = 0;
+  const orderItems = [];
+  let couponDoc = null;
+  if (coupon_id) {
+    const Coupon = require("../models/Coupon");
+    couponDoc = await Coupon.findById(coupon_id).session(session);
+
+    if (!couponDoc) {
+      throw new Error("Invalid coupon");
     }
 
-    let total_price = 0;
-    const orderItems = [];
-    let store_owner_id = null;
+    if (couponDoc.status !== "active") {
+      throw new Error("Coupon is not active");
+    }
 
-    for (const item of items) {
-      const variant = await ProductVariant.findById(item.variant_id).populate(
-        "product_id",
+    const now = new Date();
+    if (couponDoc.start_date && now < couponDoc.start_date) {
+      throw new Error("Coupon is not started yet");
+    }
+    if (couponDoc.end_date && now > couponDoc.end_date) {
+      throw new Error("Coupon has expired");
+    }
+
+    if (
+      couponDoc.usage_limit !== null &&
+      couponDoc.used_count >= couponDoc.usage_limit
+    ) {
+      throw new Error("Coupon usage limit reached");
+    }
+
+    if (couponDoc.userusage_limit !== null) {
+      const userEntry = (couponDoc.user_usage || []).find(
+        (u) => u.user_id.toString() === user_id.toString(),
       );
-      if (!variant) return sendResponse(res, false, null, "Variant not found");
-      if (variant.stock_quantity < item.quantity)
-        return sendResponse(
-          res,
-          false,
-          null,
-          `Not enough stock for ${variant.sku}`,
-        );
+      const userUsedCount = userEntry ? userEntry.count : 0;
 
-      if (!store_owner_id && variant.product_id?.createdBy) {
-        store_owner_id =
-          variant.product_id.createdBy._id || variant.product_id.createdBy;
+      if (userUsedCount >= couponDoc.userusage_limit) {
+        throw new Error("You have already used this coupon maximum times");
+      }
+    }
+
+    if (couponDoc.coupon_type === "first_order") {
+      const previousOrders = await Order.countDocuments({
+        user_id: user_id,
+        status: { $nin: ["cancelled"] },
+      }).session(session);
+
+      if (previousOrders > 0) {
+        throw new Error("This coupon is only valid on your first order!");
       }
 
-      let price = variant.price;
+      const alreadyUsed = await Order.findOne({
+        user_id: user_id,
+        coupon_id: couponDoc._id,
+        status: { $nin: ["cancelled"] },
+      }).session(session);
+
+      if (alreadyUsed) {
+        throw new Error("You have already used this coupon!");
+      }
+    }
+  }
+
+  for (const item of items) {
+    if (item.is_gift === true) {
+      orderItems.push({
+        order_id: null,
+        product_id: item.product_id,
+        variant_id: null,
+        quantity: item.quantity || 1,
+        price_at_order: 0,
+        is_gift: true,
+      });
+      continue;
+    }
+    const variant = await ProductVariant.findById(item.variant_id)
+      .populate("product_id")
+      .session(session);
+    if (!variant) throw new Error("Variant not found");
+    if (variant.stock_quantity < item.quantity)
+      throw new Error(`Not enough stock for ${variant.sku}`);
+    let price = variant.price;
+    if (
+      variant.offerprice &&
+      variant.offerprice > 0 &&
+      variant.offerprice < price
+    ) {
+      price = variant.offerprice;
+    } else {
       const discount_id = variant.product_id.discount_id;
       if (discount_id) {
-        const discount = await Discount.findById(discount_id);
+        const discount = await Discount.findById(discount_id).session(session);
         if (isDiscountValid(discount)) {
           if (discount.type === "percentage")
             price = price - (price * discount.value) / 100;
@@ -540,57 +614,309 @@ const createOrder = async (req, res) => {
           if (price < 0) price = 0;
         }
       }
+    }
+    calculatedProductTotal += price * item.quantity;
+    orderItems.push({
+      order_id: null,
+      product_id: variant.product_id._id,
+      variant_id: variant._id,
+      quantity: item.quantity,
+      price_at_order: price,
+    });
+  }
 
-      total_price += price * item.quantity;
-      variant.stock_quantity -= item.quantity;
-      await variant.save();
+  let consultationGiftBooking = null;
+  if (user_id) {
+    consultationGiftBooking = await Bookconsaltion.findOne({
+      user_id,
+      slot_status: "confirmed",
+      is_redeemed: false,
+      product_id: { $ne: null },
+    })
+      .sort({ createdAt: 1 })
+      .session(session);
 
+    if (consultationGiftBooking) {
       orderItems.push({
         order_id: null,
-        product_id: variant.product_id._id,
-        variant_id: variant._id,
-        quantity: item.quantity,
-        price_at_order: price,
+        product_id: consultationGiftBooking.product_id,
+        variant_id: null,
+        quantity: 1,
+        price_at_order: 0,
+        is_gift: true,
+        is_consultation_gift: true,
       });
     }
+  }
 
-    const order = new Order({
-      user_id,
-      total_price,
-      coupon_id: coupon_id || null,
-      shippingAddress,
-      payment_method,
-      payment_status:
-        payment_method === "Online" && transaction_id ? "paid" : "pending",
-      transaction_id: transaction_id || "",
-      status: "pending",
-      store_owner_id: store_owner_id || null,
+  const finalTotal =
+    Number(subtotal || calculatedProductTotal) + Number(shipping_charge || 0);
+
+  const order = new Order({
+    user_id,
+    subtotal: Number(subtotal) || calculatedProductTotal,
+    advance_amount: Number(advance_amount) || 0,
+    shipping_charge: Number(shipping_charge) || 0,
+    coupon_discount: Number(coupon_discount) || 0,
+    total_price: Number(total_price) || finalTotal,
+    coupon_id: coupon_id || null,
+    shippingAddress,
+    payment_method,
+    payment_status:
+      (payment_method === "Online" || payment_method === "Wallet") &&
+      (transaction_id || payment_method === "Wallet")
+        ? "paid"
+        : "pending",
+    transaction_id: transaction_id || "",
+    status: "pending",
+  });
+
+  pushHistory(order, "pending", "customer", "Order placed");
+  const savedOrder = await order.save({ session });
+
+  if (payment_method === "Wallet") {
+    const Wallet = require("../models/Wallet");
+    const wallet = await Wallet.findOne({ userId: user_id }).session(session);
+    if (!wallet || wallet.balance < savedOrder.total_price) {
+      throw new Error("Insufficient wallet balance");
+    }
+    wallet.balance -= savedOrder.total_price;
+    wallet.totalUsed += savedOrder.total_price;
+    wallet.transactions.push({
+      type: "debit",
+      reason: "Used on Order",
+      points: savedOrder.total_price,
+      orderId: savedOrder._id,
     });
+    await wallet.save({ session });
+  }
 
-    pushHistory(order, "pending", "customer", "Order placed");
-    const savedOrder = await order.save();
+  if (
+    consultationGiftBooking &&
+    (payment_method === "COD" || payment_method === "Wallet")
+  ) {
+    consultationGiftBooking.is_redeemed = true;
+    consultationGiftBooking.redeemed_order_id = savedOrder._id;
+    await consultationGiftBooking.save({ session });
+  }
 
-    orderItems.forEach((oi) => (oi.order_id = savedOrder._id));
-    await OrderItem.insertMany(orderItems);
+  orderItems.forEach((oi) => (oi.order_id = savedOrder._id));
+  await OrderItem.insertMany(orderItems, { session });
 
-    const populatedForEmail = await Order.findById(savedOrder._id).populate(
-      "user_id",
-      "name email",
-    );
-    const { email: placedEmail, name: placedName } = getCustomerInfo(
-      populatedForEmail || savedOrder,
-    );
-    sendOrderPlaced(populatedForEmail || savedOrder, placedEmail, placedName);
-    sendAdminNewOrder(populatedForEmail || savedOrder, placedName, placedEmail);
+  return savedOrder;
+};
+
+const createOrder = async (req, res) => {
+  try {
+    const savedOrder = await saveNewOrder(req.body);
+    if (
+      savedOrder.payment_method === "COD" ||
+      savedOrder.payment_method === "Wallet"
+    ) {
+      const orderItems = await OrderItem.find({ order_id: savedOrder._id });
+      for (const item of orderItems) {
+        if (item.is_gift) continue;
+        if (!item.variant_id) continue;
+        const variant = await ProductVariant.findById(item.variant_id);
+        if (variant) {
+          variant.stock_quantity -= item.quantity;
+          await variant.save();
+        }
+      }
+      try {
+        const populatedOrder = await Order.findById(savedOrder._id).populate(
+          "user_id",
+        );
+        const populatedItems = await OrderItem.find({
+          order_id: savedOrder._id,
+        })
+          .populate("product_id", "name")
+          .populate("variant_id", "sku");
+        await syncOrderToIthink({
+          order: populatedOrder,
+          orderItems: populatedItems,
+        });
+        savedOrder.status_history.push({
+          status: "pending",
+          changed_by: "system",
+          note: "Order synced to iThink dashboard — awaiting AWB/courier assignment",
+          changed_at: new Date(),
+        });
+        await savedOrder.save();
+      } catch (err) {
+        console.error("iThink sync error (createOrder):", err.message);
+        savedOrder.status_history.push({
+          status: "pending",
+          changed_by: "system",
+          note: "iThink sync failed: " + err.message,
+          changed_at: new Date(),
+        });
+        await savedOrder.save();
+      }
+      try {
+        const populatedForEmail = await Order.findById(savedOrder._id).populate(
+          "user_id",
+          "name email",
+        );
+        const { email: placedEmail, name: placedName } = getCustomerInfo(
+          populatedForEmail || savedOrder,
+        );
+        const emailItems = await getEmailItems(savedOrder._id);
+        await sendOrderPlaced(
+          populatedForEmail || savedOrder,
+          placedEmail,
+          placedName,
+          emailItems,
+        );
+        await sendAdminNewOrder(
+          populatedForEmail || savedOrder,
+          placedName,
+          placedEmail,
+          emailItems,
+        );
+      } catch (emailErr) {
+        console.error("Email send error in createOrder:", emailErr.message);
+      }
+    }
     sendResponse(res, true, savedOrder, "Order created successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// 4. CONFIRM ORDER → creates Packing record automatically
-// ═══════════════════════════════════════════════════════════════════════════════
+const activateOrder = async (orderId, transactionId = "", session = null) => {
+  const order = await Order.findById(orderId).session(session);
+  if (!order) throw new Error("Order not found");
+
+  if (order.payment_status === "paid") {
+    return order;
+  }
+
+  order.payment_status = "paid";
+  if (transactionId) {
+    order.transaction_id = transactionId;
+  }
+  await order.save({ session });
+
+  const orderItems = await OrderItem.find({ order_id: orderId }).session(
+    session,
+  );
+
+  for (const item of orderItems) {
+    if (item.is_gift) continue;
+    if (!item.variant_id) continue;
+    const variant = await ProductVariant.findById(item.variant_id).session(
+      session,
+    );
+    if (variant) {
+      variant.stock_quantity -= item.quantity;
+      await variant.save({ session });
+    }
+  }
+
+  const hasConsultationGift = orderItems.some(
+    (item) => item.is_consultation_gift,
+  );
+  if (hasConsultationGift && order.user_id) {
+    await Bookconsaltion.findOneAndUpdate(
+      {
+        user_id: order.user_id,
+        slot_status: "confirmed",
+        is_redeemed: false,
+        product_id: { $ne: null },
+      },
+      { $set: { is_redeemed: true, redeemed_order_id: order._id } },
+      { sort: { createdAt: 1 } },
+    ).session(session);
+  }
+
+  if (order.coupon_id) {
+    const Coupon = require("../models/Coupon");
+    const couponDoc = await Coupon.findById(order.coupon_id).session(session);
+    if (couponDoc) {
+      const userEntry = (couponDoc.user_usage || []).find(
+        (u) => u.user_id.toString() === order.user_id.toString(),
+      );
+      if (userEntry) {
+        await Coupon.updateOne(
+          { _id: order.coupon_id, "user_usage.user_id": order.user_id },
+          {
+            $inc: {
+              used_count: 1,
+              "user_usage.$.count": 1,
+            },
+          },
+        ).session(session);
+      } else {
+        await Coupon.updateOne(
+          { _id: order.coupon_id },
+          {
+            $inc: { used_count: 1 },
+            $push: { user_usage: { user_id: order.user_id, count: 1 } },
+          },
+        ).session(session);
+      }
+    }
+  }
+
+  try {
+    const populatedOrder = await Order.findById(order._id)
+      .populate("user_id")
+      .session(session);
+    const populatedItems = await OrderItem.find({ order_id: order._id })
+      .populate("product_id")
+      .populate("variant_id")
+      .session(session);
+
+    await syncOrderToIthink({
+      order: populatedOrder,
+      orderItems: populatedItems,
+    });
+
+    order.status_history.push({
+      status: "pending",
+      changed_by: "system",
+      note: "Order pushed to iThink dashboard — awaiting courier assignment",
+      changed_at: new Date(),
+    });
+    await order.save({ session });
+  } catch (err) {
+    console.error("iThink push error in activateOrder:", err.message);
+    order.status_history.push({
+      status: "pending",
+      changed_by: "system",
+      note: "iThink push failed: " + err.message,
+      changed_at: new Date(),
+    });
+    await order.save({ session });
+  }
+  try {
+    const populatedForEmail = await Order.findById(order._id)
+      .populate("user_id", "name email")
+      .session(session);
+    const { email: placedEmail, name: placedName } = getCustomerInfo(
+      populatedForEmail || order,
+    );
+    const emailItems = await getEmailItems(order._id);
+    await sendOrderPlaced(
+      populatedForEmail || order,
+      placedEmail,
+      placedName,
+      emailItems,
+    );
+    await sendAdminNewOrder(
+      populatedForEmail || order,
+      placedName,
+      placedEmail,
+      emailItems,
+    );
+  } catch (emailErr) {
+    console.error("Email send error in activateOrder:", emailErr.message);
+  }
+
+  return order;
+};
+
 const confirmOrder = async (req, res) => {
   try {
     const order = await Order.findById(req.params.id).populate(
@@ -610,7 +936,6 @@ const confirmOrder = async (req, res) => {
       "product_id",
       "name sku weight",
     );
-
     const packingItems = items.map((item) => ({
       product_id: item.product_id?._id,
       name: item.product_id?.name || "Product",
@@ -619,7 +944,6 @@ const confirmOrder = async (req, res) => {
       price: item.price_at_order,
       weight: item.product_id?.weight || 0,
     }));
-
     const totalWeight = packingItems.reduce(
       (sum, i) => sum + i.weight * i.quantity,
       0,
@@ -642,7 +966,6 @@ const confirmOrder = async (req, res) => {
       cod_amount: order.payment_method === "COD" ? order.total_price : 0,
       packed_by: req.user?.name || "admin",
     });
-
     await packing.save();
 
     order.status = "processing";
@@ -652,14 +975,15 @@ const confirmOrder = async (req, res) => {
       order,
       "processing",
       req.user?.name || "admin",
-      req.body.admin_note || "",
+      req.body.admin_note ||
+        "Order confirmed. Already available on iThink dashboard — assign courier there.",
     );
+
     await order.save();
-
     const { email, name } = getCustomerInfo(order);
-    sendOrderConfirmed(order, email, name);
-    sendAdminOrderConfirmed(order, name, email);
-
+    const emailItems = await getEmailItems(order._id);
+    sendOrderConfirmed(order, email, name, emailItems);
+    sendAdminOrderConfirmed(order, name, email, emailItems);
     sendResponse(res, true, { order, packing }, "Order confirmed");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -677,14 +1001,18 @@ const cancelOrder = async (req, res) => {
     );
     if (!order) return sendResponse(res, false, null, "Order not found");
 
-    if (
-      req.user?.role === "store_user" &&
-      order.user_id?._id?.toString() !== req.user._id.toString()
-    ) {
+    const isAdmin = ["admin", "store_owner"].includes(req.user?.role);
+    const isOwner = order.user_id?._id?.toString() === req.user._id.toString();
+
+    if (!isAdmin && !isOwner) {
       return sendResponse(res, false, null, "Forbidden: Not your order");
     }
 
-    if (["cancelled", "completed", "refunded"].includes(order.status)) {
+    if (
+      ["cancelled", "completed", "refunded", "returned", "rto"].includes(
+        order.status,
+      )
+    ) {
       return sendResponse(
         res,
         false,
@@ -693,13 +1021,34 @@ const cancelOrder = async (req, res) => {
       );
     }
 
+    if (!isAdmin) {
+      const hoursSincePlaced =
+        (Date.now() - new Date(order.createdAt).getTime()) / (1000 * 60 * 60);
+      if (hoursSincePlaced > 24) {
+        return sendResponse(
+          res,
+          false,
+          null,
+          "Cancellation window (24 hours) has expired. Please contact support.",
+        );
+      }
+      if (["shipped", "in_transit"].includes(order.status)) {
+        return sendResponse(
+          res,
+          false,
+          null,
+          "Order is already shipped. Contact support to cancel.",
+        );
+      }
+    }
+
     const { reason = "Cancelled by customer" } = req.body;
     order.status = "cancelled";
     order.cancel_reason = safeString(reason);
     pushHistory(
       order,
       "cancelled",
-      req.user?.name || "customer",
+      req.user?.name || (isAdmin ? "admin" : "customer"),
       safeString(reason),
     );
     await order.save();
@@ -713,16 +1062,43 @@ const cancelOrder = async (req, res) => {
       }
     }
 
-    const { email, name } = getCustomerInfo(order);
-    sendOrderCancelled(order, email, name);
-    sendAdminOrderCancelled(order, name, email);
+    // AUTO REFUND TO WALLET (same as before)
+    if (
+      order.payment_status === "paid" &&
+      (order.payment_method === "Online" ||
+        order.payment_method === "Wallet" ||
+        order.payment_method === "partial_cod")
+    ) {
+      if (order.payment_status !== "refunded") {
+        let refundAmount = order.total_price;
+        if (order.payment_method === "partial_cod") {
+          refundAmount = order.advance_amount || order.total_price;
+        }
+        await walletService.creditWallet(
+          order.user_id._id || order.user_id,
+          refundAmount,
+          `Refund for cancelled Order #${order.order_number}`,
+          { orderId: order._id },
+        );
+        order.payment_status = "refunded";
+        await order.save();
+      }
+    }
 
-    sendResponse(res, true, order, "Order cancelled");
+    const { email, name } = getCustomerInfo(order);
+    const emailItems = await getEmailItems(order._id);
+    sendOrderCancelled(order, email, name, emailItems);
+    sendAdminOrderCancelled(order, name, email, emailItems);
+
+    let message = "Order cancelled successfully";
+    if (order.payment_status === "refunded") {
+      message += `. ₹${order.total_price} refunded to customer's wallet.`;
+    }
+    sendResponse(res, true, order, message);
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
 };
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // 6. PACK ORDER
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -740,7 +1116,6 @@ const packOrder = async (req, res) => {
         null,
         "Order must be in processing state to pack",
       );
-
     const warehouse_name = safeString(req.body.warehouse_name);
     order.status = "packed";
     pushHistory(
@@ -750,7 +1125,6 @@ const packOrder = async (req, res) => {
       `Packed at ${warehouse_name || "warehouse"}`,
     );
     await order.save();
-
     if (order.packing_id) {
       await Packing.findByIdAndUpdate(order.packing_id, {
         status: "packed",
@@ -758,15 +1132,13 @@ const packOrder = async (req, res) => {
         packed_at: new Date(),
       });
     }
-
     const packing = order.packing_id
       ? await Packing.findById(order.packing_id)
       : null;
-
     const { email, name } = getCustomerInfo(order);
-    sendOrderPacked(order, email, name);
-    sendAdminOrderPacked(order, name, email);
-
+    const emailItems = await getEmailItems(order._id);
+    sendOrderPacked(order, email, name, emailItems);
+    sendAdminOrderPacked(order, name, email, emailItems);
     sendResponse(res, true, { order, packing }, "Order packed");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -897,7 +1269,7 @@ const generatePackingSlip = async (req, res) => {
           ? `COD ${packing.cod_amount}`
           : "Online Paid",
       ],
-      ["Warehouse", packing.warehouse_name || "\u2014"],
+      ["Warehouse", packing.warehouse_name || "—"],
     ];
 
     let oiy = y + 17;
@@ -947,7 +1319,7 @@ const generatePackingSlip = async (req, res) => {
     const cityLine = [
       addr.city,
       addr.state,
-      addr.pincode ? `\u2014 ${addr.pincode}` : "",
+      addr.pincode ? `— ${addr.pincode}` : "",
     ]
       .filter(Boolean)
       .join(", ");
@@ -959,7 +1331,7 @@ const generatePackingSlip = async (req, res) => {
       sy += 11;
     }
 
-    const phone = addr.phone || packing.customer?.mobile || "\u2014";
+    const phone = addr.phone || packing.customer?.mobile || "—";
     doc
       .font("Helvetica")
       .fontSize(7.5)
@@ -1010,7 +1382,7 @@ const generatePackingSlip = async (req, res) => {
         doc.rect(L, y, W, rowH).fill("#f5f7fa");
       }
       doc.fillColor("#000000");
-      doc.text(item.name || "\u2014", cols[0].x + 3, y + 4, {
+      doc.text(item.name || "—", cols[0].x + 3, y + 4, {
         width: cols[0].w - 6,
         align: "left",
         lineBreak: false,
@@ -1047,71 +1419,37 @@ const generatePackingSlip = async (req, res) => {
 
     y += 8;
     doc.moveTo(L, y).lineTo(R, y).stroke("#cccccc");
-    y += 8;
-
-    const QR_SIZE = 72;
-    const qrX = R - QR_SIZE;
-    const sumX = L;
-    const sumW = W - QR_SIZE - 10;
-    const summaryStartY = y;
-
-    const summaryRows = [
-      ["Total Items", String(totalQty)],
-      ["Total Weight", `${packing.total_weight || 0}g`],
-    ];
-
-    summaryRows.forEach(([label, val]) => {
-      doc
-        .font("Helvetica")
-        .fontSize(8)
-        .text(label, sumX, y, {
-          width: sumW * 0.55,
-          align: "left",
-          lineBreak: false,
-        });
-      doc.text(val, sumX + sumW * 0.55, y, {
-        width: sumW * 0.45,
-        align: "right",
-        lineBreak: false,
-      });
-      y += 12;
-    });
-
-    y += 4;
+    y += 10;
 
     doc
       .font("Helvetica-Bold")
       .fontSize(10)
       .fillColor("#1e3a5f")
-      .text("Grand Total", sumX, y, {
-        width: sumW * 0.55,
+      .text("Grand Total", L, y, {
+        width: W * 0.6,
         align: "left",
         lineBreak: false,
       });
     doc.text(
-      `${Number(packing.total_amount).toLocaleString("en-IN")}`,
-      sumX + sumW * 0.55,
+      `Rs. ${Number(packing.total_amount).toLocaleString("en-IN")}`,
+      L + W * 0.6,
       y,
-      { width: sumW * 0.45, align: "right", lineBreak: false },
+      { width: W * 0.4, align: "right", lineBreak: false },
     );
     doc.fillColor("black");
-    y += 14;
+    y += 18;
 
-    doc.image(qrBuffer, qrX, summaryStartY, {
-      width: QR_SIZE,
-      height: QR_SIZE,
-    });
+    const QR_SIZE = 80;
+    const qrX = L + (W - QR_SIZE) / 2;
+    doc.image(qrBuffer, qrX, y, { width: QR_SIZE, height: QR_SIZE });
+    y += QR_SIZE + 4;
     doc
       .font("Helvetica")
       .fontSize(6)
       .fillColor("#888888")
-      .text("Scan to verify order", qrX, summaryStartY + QR_SIZE + 2, {
-        width: QR_SIZE,
-        align: "center",
-      });
+      .text("Scan to verify order", L, y, { width: W, align: "center" });
     doc.fillColor("black");
-
-    y = Math.max(y, summaryStartY + QR_SIZE + 14);
+    y += 14;
 
     if (order.payment_method === "COD") {
       y += 4;
@@ -1121,7 +1459,7 @@ const generatePackingSlip = async (req, res) => {
         .fontSize(10)
         .fillColor("#7d4e00")
         .text(
-          `COD COLLECTION: ${Number(packing.cod_amount).toLocaleString("en-IN")}`,
+          `COD COLLECTION: Rs. ${Number(packing.cod_amount).toLocaleString("en-IN")}`,
           L + 5,
           y + 6,
           { width: W - 10, align: "center" },
@@ -1149,10 +1487,10 @@ const generatePackingSlip = async (req, res) => {
     if (!res.headersSent) sendResponse(res, false, null, err.message);
   }
 };
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // 8. ASSIGN COURIER
 // ═══════════════════════════════════════════════════════════════════════════════
+
 const assignCourier = async (req, res) => {
   try {
     const order = await Order.findById(req.params.id).populate(
@@ -1160,18 +1498,38 @@ const assignCourier = async (req, res) => {
       "name email",
     );
     if (!order) return sendResponse(res, false, null, "Order not found");
-
     const partner = safeString(req.body.partner);
-    const courier_name = safeString(req.body.courier_name);
-    const awb_number = safeString(req.body.awb_number);
-    const pickup_date = safeString(req.body.pickup_date);
-
+    let awb_number = safeString(req.body.awb_number);
+    let tracking_url = "";
+    let label_url = null;
+    if (partner === "ithink") {
+      const orderItems = await OrderItem.find({ order_id: order._id })
+        .populate("product_id", "name")
+        .populate(
+          "variant_id",
+          "sku ProductWeight ProductHeight ProductWidth ProductLength images",
+        );
+      const result = await syncOrderToIthink({ order, orderItems });
+      return {
+        pushed: true,
+        awb_number: result.awb_number,
+        tracking_url: result.tracking_url,
+        label_url: result.label_url,
+      };
+    } else {
+      if (!awb_number) {
+        return sendResponse(res, false, null, "AWB number required");
+      }
+      tracking_url = getTrackingUrl(partner, awb_number);
+    }
     order.courier = {
       partner,
-      name: courier_name,
+      name: safeString(req.body.courier_name) || partner,
       awb_number,
-      tracking_url: getTrackingUrl(partner, awb_number),
-      pickup_date: pickup_date ? new Date(pickup_date) : undefined,
+      tracking_url,
+      pickup_date: req.body.pickup_date
+        ? new Date(req.body.pickup_date)
+        : undefined,
     };
     order.status = "ready_to_ship";
     pushHistory(
@@ -1181,17 +1539,15 @@ const assignCourier = async (req, res) => {
       `Courier: ${partner}, AWB: ${awb_number}`,
     );
     await order.save();
-
     const { email, name } = getCustomerInfo(order);
-    sendCourierAssigned(order, email, name);
-    sendAdminCourierAssigned(order, name, email);
-
+    const emailItems = await getEmailItems(order._id);
+    sendCourierAssigned(order, email, name, emailItems);
+    sendAdminCourierAssigned(order, name, email, emailItems);
     sendResponse(res, true, order, "Courier assigned");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
 };
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // 9. SHIP ORDER
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1209,16 +1565,14 @@ const shipOrder = async (req, res) => {
         null,
         "Order must be packed or ready_to_ship",
       );
-
     order.status = "shipped";
     if (order.courier) order.courier.dispatched_at = new Date();
     pushHistory(order, "shipped", req.user?.name || "admin", "Order shipped");
     await order.save();
-
     const { email, name } = getCustomerInfo(order);
-    sendOrderShipped(order, email, name);
-    sendAdminOrderShipped(order, name, email);
-
+    const emailItems = await getEmailItems(order._id);
+    sendOrderShipped(order, email, name, emailItems);
+    sendAdminOrderShipped(order, name, email, emailItems);
     sendResponse(res, true, order, "Order shipped");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -1235,11 +1589,8 @@ const updateTracking = async (req, res) => {
       "name email",
     );
     if (!order) return sendResponse(res, false, null, "Order not found");
-
     const tracking_url = safeString(req.body.tracking_url);
     const note = safeString(req.body.note);
-
-    // Validate tracking_url is http/https only
     if (tracking_url) {
       try {
         const parsed = new URL(tracking_url);
@@ -1249,11 +1600,8 @@ const updateTracking = async (req, res) => {
         ) {
           order.courier.tracking_url = tracking_url;
         }
-      } catch (_) {
-        // invalid URL — skip silently
-      }
+      } catch (_) {}
     }
-
     order.status = "in_transit";
     pushHistory(
       order,
@@ -1262,11 +1610,10 @@ const updateTracking = async (req, res) => {
       note || "Tracking updated",
     );
     await order.save();
-
     const { email, name } = getCustomerInfo(order);
-    sendTrackingUpdated(order, email, name);
-    sendAdminTrackingUpdated(order, name, email);
-
+    const emailItems = await getEmailItems(order._id);
+    sendTrackingUpdated(order, email, name, note, emailItems);
+    sendAdminTrackingUpdated(order, name, note, emailItems);
     sendResponse(res, true, order, "Tracking updated");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -1294,9 +1641,47 @@ const markDelivered = async (req, res) => {
     );
     await order.save();
 
+    try {
+      const buyer = await User.findById(order.user_id?._id || order.user_id);
+      if (buyer?.referredBy) {
+        const completedCount = await Order.countDocuments({
+          user_id: buyer._id,
+          status: "completed",
+        });
+        if (completedCount === 1) {
+          const referrer = await User.findById(buyer.referredBy);
+          if (referrer) {
+            const Reffrel = require("../models/reffrel");
+            let settings = await Reffrel.findOne({ key: "referral" });
+            if (!settings) settings = await Reffrel.create({ key: "referral" });
+
+            const referrerPoints = settings.referrerPoints || 100;
+            const refereePoints = settings.refereePoints || 100;
+
+            await walletService.creditWallet(
+              referrer._id,
+              referrerPoints,
+              `Referral bonus — ${buyer.name} joined`,
+              { refUserId: buyer._id, orderId: order._id },
+            );
+            await walletService.creditWallet(
+              buyer._id,
+              refereePoints,
+              "Welcome bonus — your first order",
+              { orderId: order._id },
+            );
+          }
+        }
+      }
+    } catch (refErr) {
+      console.error("Referral bonus error:", refErr.message);
+    }
+    // ─────────────────────────────────────────
+
     const { email, name } = getCustomerInfo(order);
-    sendOrderDelivered(order, email, name);
-    sendAdminOrderDelivered(order, name, email);
+    const emailItems = await getEmailItems(order._id);
+    sendOrderDelivered(order, email, name, emailItems);
+    sendAdminOrderDelivered(order, name, email, emailItems);
 
     sendResponse(res, true, order, "Order marked as delivered");
   } catch (err) {
@@ -1328,8 +1713,9 @@ const markRTO = async (req, res) => {
     await order.save();
 
     const { email, name } = getCustomerInfo(order);
-    sendOrderRTO(order, email, name);
-    sendAdminOrderRTO(order, name, email);
+    const emailItems = await getEmailItems(order._id);
+    sendOrderRTO(order, email, name, type, reason, emailItems);
+    sendAdminOrderRTO(order, name, type, reason, emailItems);
 
     sendResponse(res, true, order, `Order marked as ${type}`);
   } catch (err) {
@@ -1450,7 +1836,6 @@ const updateOrder = async (req, res) => {
   try {
     const { status, coupon_id } = req.body;
 
-    // FIX CWE-1287 Ln 1500: safeArray ensures items is always an array before .length check
     const items = safeArray(req.body.items);
 
     const order = await Order.findById(req.params.id);
@@ -1484,14 +1869,22 @@ const updateOrder = async (req, res) => {
         );
 
       let price = variant.price;
-      const discount_id = variant.product_id.discount_id;
-      if (discount_id) {
-        const discount = await Discount.findById(discount_id);
-        if (isDiscountValid(discount)) {
-          if (discount.type === "percentage")
-            price = price - (price * discount.value) / 100;
-          else if (discount.type === "fixed") price = price - discount.value;
-          if (price < 0) price = 0;
+      if (
+        variant.offerprice &&
+        variant.offerprice > 0 &&
+        variant.offerprice < price
+      ) {
+        price = variant.offerprice;
+      } else {
+        const discount_id = variant.product_id.discount_id;
+        if (discount_id) {
+          const discount = await Discount.findById(discount_id);
+          if (isDiscountValid(discount)) {
+            if (discount.type === "percentage")
+              price = price - (price * discount.value) / 100;
+            else if (discount.type === "fixed") price = price - discount.value;
+            if (price < 0) price = 0;
+          }
         }
       }
 
@@ -1545,7 +1938,7 @@ const updateOrderStatus = async (req, res) => {
     const order = await Order.findByIdAndUpdate(
       req.params.id,
       { status },
-      { new: true },
+      { returnDocument: "after" },
     );
     if (!order) return sendResponse(res, false, null, "Order not found");
     sendResponse(res, true, order, "Order status updated successfully");
@@ -1573,11 +1966,9 @@ const deleteOrder = async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 const bulkDeleteOrders = async (req, res) => {
   try {
-    // FIX CWE-1287: safeArray ensures ids is always a real array before .length check
     const ids = safeArray(req.body.ids);
     if (!ids.length) return sendResponse(res, false, null, "No IDs provided");
 
-    // Validate each ID is a valid ObjectId before passing to DB
     const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
     if (!validIds.length)
       return sendResponse(res, false, null, "No valid IDs provided");
@@ -1595,13 +1986,486 @@ const bulkDeleteOrders = async (req, res) => {
   }
 };
 
+//----------------------
+//    order traking
+// ----------
+
+const getOrderTracking = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    if (order.courier?.partner === "ithink" && order.courier?.awb_number) {
+      try {
+        const tracking = await trackIthinkAWB(order.courier.awb_number);
+        const newStatus = mapIthinkStatus(tracking.current_status);
+
+        if (newStatus && newStatus !== order.status) {
+          const prevStatus = order.status;
+          order.status = newStatus;
+          order.courier.last_status = tracking.current_status;
+          order.courier.last_updated = new Date();
+
+          if (newStatus === "completed") {
+            order.courier.delivered_at = new Date();
+          }
+
+          const lastH = order.status_history[order.status_history.length - 1];
+          if (!lastH || lastH.status !== newStatus) {
+            order.status_history.push({
+              status: newStatus,
+              changed_by: "ithink-tracking",
+              note:
+                tracking.current_status +
+                (tracking.last_scan_details?.scan_location
+                  ? " — " + tracking.last_scan_details.scan_location
+                  : ""),
+              changed_at: new Date(),
+            });
+          }
+          await order.save();
+        }
+
+        return sendResponse(res, true, {
+          order,
+          live_tracking: {
+            current_status: tracking.current_status,
+            expected_delivery_date: tracking.expected_delivery_date || null,
+            last_scan: tracking.last_scan_details || null,
+            scan_history: (tracking.scan_details || []).map((s) => ({
+              status: s.status,
+              location: s.scan_location,
+              datetime: s.scan_date_time,
+              remark: s.remark,
+            })),
+          },
+        });
+      } catch (trackErr) {
+        return sendResponse(res, true, { order, live_tracking: null });
+      }
+    }
+
+    return sendResponse(res, true, { order, live_tracking: null });
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+const addTrackingAWB = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    const awb_number = safeString(req.body.awb_number);
+    if (!awb_number)
+      return sendResponse(res, false, null, "AWB number required");
+
+    order.courier = {
+      partner: "ithink",
+      name: safeString(req.body.courier_name) || "iThink",
+      awb_number,
+      tracking_url: `https://my.ithinklogistics.com/tracking/${awb_number}`,
+      last_status: "Manifested",
+      last_updated: new Date(),
+    };
+    order.status = "shipped";
+    pushHistory(
+      order,
+      "shipped",
+      req.user?.name || "admin",
+      `AWB added: ${awb_number}`,
+    );
+    await order.save();
+
+    const { email, name } = getCustomerInfo(order);
+    const emailItems = await getEmailItems(order._id);
+    sendOrderShipped(order, email, name, emailItems);
+    sendAdminOrderShipped(order, name, email, emailItems);
+
+    sendResponse(res, true, order, "AWB added, tracking started");
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+// ═══════════════════════════════════════════
+// REQUEST RETURN (by customer) — within 24hr of delivery
+// ═══════════════════════════════════════════
+const requestReturn = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    if (order.user_id?._id?.toString() !== req.user._id.toString()) {
+      return sendResponse(res, false, null, "Forbidden: Not your order");
+    }
+
+    if (order.status !== "completed") {
+      return sendResponse(
+        res,
+        false,
+        null,
+        "Only delivered orders can be returned",
+      );
+    }
+
+    if (order.return_status !== "none") {
+      return sendResponse(
+        res,
+        false,
+        null,
+        `Return already ${order.return_status} for this order`,
+      );
+    }
+
+    const deliveredAt = order.courier?.delivered_at;
+    if (!deliveredAt) {
+      return sendResponse(res, false, null, "Delivery date not found");
+    }
+
+    const hoursSinceDelivered =
+      (Date.now() - new Date(deliveredAt).getTime()) / (1000 * 60 * 60);
+    if (hoursSinceDelivered > 24) {
+      return sendResponse(
+        res,
+        false,
+        null,
+        "Return window (24 hours after delivery) has expired",
+      );
+    }
+
+    const { reason = "Return requested by customer" } = req.body;
+    order.return_status = "requested";
+    order.return_reason = safeString(reason);
+    order.return_requested_at = new Date();
+    pushHistory(
+      order,
+      "return_requested",
+      req.user?.name || "customer",
+      safeString(reason),
+    );
+    await order.save();
+
+    const { email, name } = getCustomerInfo(order);
+    const emailItems = await getEmailItems(order._id);
+    sendReturnRequested(order, email, name, safeString(reason), emailItems);
+    sendAdminReturnRequested(order, name, safeString(reason), emailItems);
+
+    sendResponse(res, true, order, "Return request submitted successfully");
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+// ═══════════════════════════════════════════
+// APPROVE / REJECT RETURN (by admin)
+// ═══════════════════════════════════════════
+const decideReturn = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    if (order.return_status !== "requested") {
+      return sendResponse(
+        res,
+        false,
+        null,
+        "No pending return request for this order",
+      );
+    }
+
+    const { decision, note = "" } = req.body;
+    if (!["approved", "rejected"].includes(decision)) {
+      return sendResponse(res, false, null, "Invalid decision");
+    }
+
+    order.return_status = decision;
+    order.return_decided_at = new Date();
+    if (note) order.admin_note = safeString(note);
+
+    if (decision === "approved") {
+      order.status = "returned";
+      pushHistory(
+        order,
+        "returned",
+        req.user?.name || "admin",
+        note || "Return approved — awaiting product pickup & refund",
+      );
+
+      const items = await OrderItem.find({ order_id: order._id });
+      for (const item of items) {
+        const variant = await ProductVariant.findById(item.variant_id);
+        if (variant) {
+          variant.stock_quantity += item.quantity;
+          await variant.save();
+        }
+      }
+    } else {
+      pushHistory(
+        order,
+        "return_rejected",
+        req.user?.name || "admin",
+        note || "Return rejected",
+      );
+    }
+
+    await order.save();
+
+    const { email, name } = getCustomerInfo(order);
+    const emailItems = await getEmailItems(order._id);
+    sendReturnDecision(
+      order,
+      email,
+      name,
+      decision,
+      safeString(note),
+      emailItems,
+    );
+    sendAdminReturnDecision(
+      order,
+      name,
+      decision,
+      safeString(note),
+      emailItems,
+    );
+
+    sendResponse(
+      res,
+      true,
+      order,
+      decision === "approved"
+        ? "Return approved. Product restocked. Please refund the customer from the Refund button."
+        : "Return request rejected",
+    );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+// ═══════════════════════════════════════════
+// MANUAL REFUND TO WALLET (admin enters amount)
+// ═══════════════════════════════════════════
+const refundOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    if (order.payment_status === "refunded") {
+      return sendResponse(res, false, null, "This order is already refunded");
+    }
+
+    const { amount, note = "" } = req.body;
+    const refundAmount = Number(amount);
+
+    if (!refundAmount || refundAmount <= 0) {
+      return sendResponse(res, false, null, "Enter a valid refund amount");
+    }
+    if (refundAmount > order.total_price) {
+      return sendResponse(
+        res,
+        false,
+        null,
+        `Refund amount cannot exceed order total (₹${order.total_price})`,
+      );
+    }
+    await walletService.creditWallet(
+      order.user_id._id || order.user_id,
+      refundAmount,
+      `Refund for Order #${order.order_number}${note ? " — " + safeString(note) : ""}`,
+      { orderId: order._id },
+    );
+    order.payment_status = "refunded";
+    pushHistory(
+      order,
+      order.status,
+      req.user?.name || "admin",
+      `Refunded ₹${refundAmount} to wallet` +
+        (note ? ` — ${safeString(note)}` : ""),
+    );
+    await order.save();
+    const { email, name } = getCustomerInfo(order);
+    const emailItems = await getEmailItems(order._id);
+    sendRefundProcessed(
+      order,
+      email,
+      name,
+      refundAmount,
+      safeString(note),
+      emailItems,
+    );
+    sendAdminRefundProcessed(
+      order,
+      name,
+      refundAmount,
+      safeString(note),
+      emailItems,
+    );
+
+    sendResponse(
+      res,
+      true,
+      order,
+      `₹${refundAmount} refunded to customer's wallet successfully`,
+    );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+// ═══════════════════════════════════════════════════════════
+// UPDATE SHIPPING ADDRESS + ITEM DIMENSIONS (admin edit)
+// ═══════════════════════════════════════════════════════════
+const pushOrderToIthink = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).populate(
+      "user_id",
+      "name email",
+    );
+    if (!order) return sendResponse(res, false, null, "Order not found");
+
+    if (order.courier?.awb_number) {
+      return sendResponse(
+        res,
+        false,
+        null,
+        "AWB already assigned. Cannot push again.",
+      );
+    }
+
+    if (
+      !order.shipment_weight ||
+      !order.shipment_length ||
+      !order.shipment_width ||
+      !order.shipment_height
+    ) {
+      return sendResponse(
+        res,
+        false,
+        null,
+        "Please fill weight/length/width/height before shipping to iThink",
+      );
+    }
+
+    const orderItems = await OrderItem.find({ order_id: order._id })
+      .populate("product_id", "name")
+      .populate("variant_id", "sku");
+
+    await syncOrderToIthink({ order, orderItems });
+
+    order.status = "processing";
+    pushHistory(
+      order,
+      "processing",
+      req.user?.name || "admin",
+      "Order pushed to iThink dashboard",
+    );
+    await order.save();
+
+    sendResponse(res, true, order, "Order pushed to iThink!");
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+const updateOrderShippingDetails = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return sendResponse(res, false, null, "Order not found");
+    const {
+      shippingAddress,
+      shipment_weight,
+      shipment_length,
+      shipment_width,
+      shipment_height,
+      awb_number,
+      courier_name,
+    } = req.body;
+
+    if (shippingAddress) {
+      order.shippingAddress = {
+        ...(order.shippingAddress?.toObject?.() || order.shippingAddress || {}),
+        ...shippingAddress,
+      };
+    }
+
+    if (shipment_weight !== undefined)
+      order.shipment_weight = Number(shipment_weight) || 0;
+    if (shipment_length !== undefined)
+      order.shipment_length = Number(shipment_length) || 0;
+    if (shipment_width !== undefined)
+      order.shipment_width = Number(shipment_width) || 0;
+    if (shipment_height !== undefined)
+      order.shipment_height = Number(shipment_height) || 0;
+
+    if (awb_number !== undefined) {
+      const cleanAwb = safeString(awb_number);
+      if (cleanAwb) {
+        order.courier = {
+          partner: "ithink",
+          name: safeString(courier_name) || "iThink",
+          awb_number: cleanAwb,
+          tracking_url: `https://my.ithinklogistics.com/tracking/${cleanAwb}`,
+          last_status: "Manifested",
+          last_updated: new Date(),
+        };
+        if (!["shipped", "in_transit", "completed"].includes(order.status)) {
+          order.status = "shipped";
+          pushHistory(
+            order,
+            "shipped",
+            req.user?.name || "admin",
+            `AWB added: ${cleanAwb}`,
+          );
+        }
+      }
+    }
+
+    await order.save();
+
+    const updatedOrder = await Order.findById(order._id).populate(
+      "user_id",
+      "name email",
+    );
+    const updatedItems = await OrderItem.find({ order_id: order._id })
+      .populate("product_id", "name")
+      .populate("variant_id", "sku");
+
+    sendResponse(
+      res,
+      true,
+      { order: updatedOrder, items: updatedItems },
+      "Shipping details updated successfully",
+    );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
 module.exports = {
   getOrders,
   getPublicUserOrders,
   getOrderById,
   createOrder,
+  saveNewOrder,
+  activateOrder,
   updateOrder,
   deleteOrder,
+  addTrackingAWB,
   bulkDeleteOrders,
   updateOrderStatus,
   confirmOrder,
@@ -1614,4 +2478,10 @@ module.exports = {
   markDelivered,
   markRTO,
   generateInvoice,
+  getOrderTracking,
+  requestReturn,
+  decideReturn,
+  updateOrderShippingDetails,
+  pushOrderToIthink,
+  refundOrder,
 };

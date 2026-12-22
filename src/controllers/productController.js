@@ -4,98 +4,127 @@ const { sendResponse } = require("../utils/response");
 const ProductVariant = require("../models/ProductVariant");
 const mongoose = require("mongoose");
 
-// helper function
+const SECTION_ITEM_FIELDS = {
+  "Root Cause Section": ["name", "description", "image"],
+  "How Does It Do It Section": ["name", "description", "image"],
+  "Benefits Section": ["name", "description", "image"],
+  "Ingredients Section": ["name", "description", "image"],
+  "Treatment Kit Section": ["name", "description", "image"],
+  "Treatment Journey Section": ["title", "description", "image"],
+  "Daily Usage Section": ["title", "description", "image"],
+  "How to use": ["title", "description", "image"],
+  "Image Banner Section": ["title", "description", "image"],
+  "Why Choose Unity Hair": ["title", "description", "image"],
+  "Before & After": ["title", "description", "beforeImage", "afterImage"],
+  "FAQ 1": [],
+  "FAQ 2": [],
+  "Solution By Stage Section": ["title", "description", "image", "product_id"],
+  "Product Recommendation Section": ["title", "description", "product_id"],
+  "Other Recommended Solutions": [
+    "title",
+    "description",
+    "image",
+    "product_id",
+  ],
+  "use and Others points": ["name", "description"],
+  "Product Attribute Section": ["key", "value"],
+  "Additional Information Section": [
+    "net_quantity",
+    "manufactured_by",
+    "marketed_by",
+    "country_origin",
+    "product_dimensions",
+    "best_before",
+  ],
+  "Result Section": [
+    "beforeImage",
+    "afterImage",
+    "reviewDescription",
+    "customerName",
+    "customerAge",
+    "verifiedReview",
+    "stageLabel",
+  ],
+};
+
+const pickFields = (obj, fields) => {
+  const result = {};
+  for (const f of fields) {
+    result[f] = obj[f] ?? "";
+    if (f === "product_id") {
+      result[f] =
+        obj.product_id && mongoose.Types.ObjectId.isValid(obj.product_id)
+          ? obj.product_id
+          : null;
+    }
+  }
+  return result;
+};
+
 const normalizeSections = (sections = []) => {
-  return (Array.isArray(sections) ? sections : []).map((section) => ({
-    type: section.type || "",
+  return (Array.isArray(sections) ? sections : []).map((section) => {
+    const type = section.type || "";
+    const data = section?.data || {};
+    const allowedFields = SECTION_ITEM_FIELDS[type];
 
-    data: {
-      status: section?.data?.status ?? true,
+    const isFaq = type === "FAQ 1" || type === "FAQ 2";
 
-      title: section?.data?.title || "",
+    const normalizedData = {
+      status: data.status ?? true,
+      title: data.title || "",
+      description: data.description || "",
+      image: data.image || "",
+      questions: [],
+      items: [],
+      steps: [],
+      usLabel: data.usLabel || "Us",
+      othersLabel: data.othersLabel || "Others",
+    };
 
-      description: section?.data?.description || "",
-
-      image: section?.data?.image || "",
-
-      // FAQ
-      questions: (section?.data?.questions || []).map((q) => ({
+    if (isFaq) {
+      normalizedData.questions = (data.questions || []).map((q) => ({
         question: q.question || "",
         answer: q.answer || "",
         image: q.image || "",
-      })),
-
-      // Why Choose + Before After
-      items: (section?.data?.items || []).map((item) => ({
-        name: item.name || "",
-
-        title: item.title || "",
-
-        description: item.description || "",
-
-        image: item.image || "",
-
-        beforeImage: item.beforeImage || "",
-
-        afterImage: item.afterImage || "",
-
-        usPoint: item.usPoint || "",
-
-        otherPoint: item.otherPoint || "",
-
-        product_id:
-          item.product_id && mongoose.Types.ObjectId.isValid(item.product_id)
-            ? item.product_id
-            : null,
-      })),
-
-      // Multi Step
-      steps: (section?.data?.steps || []).map((step) => ({
+      }));
+    } else if (type === "Multi Step Selection") {
+      normalizedData.steps = (data.steps || []).map((step) => ({
         status: step?.status ?? true,
-
         title: step?.title || "",
-
         display_type: step?.display_type || "Text",
-
         description: step?.description || "",
-
         variants: (step?.variants || []).map((variant) => ({
           title: variant.title || "",
-
           description: variant.description || "",
-
           image: variant.image || "",
-
           slug: variant.slug || "",
-
           badge: variant.badge || "",
-
           product_id:
             variant.product_id &&
             mongoose.Types.ObjectId.isValid(variant.product_id)
               ? variant.product_id
               : null,
-
           price: Number(variant.price || 0),
-
           offerprice: Number(variant.offerprice || 0),
         })),
-      })),
-    },
-  }));
+      }));
+    } else if (allowedFields !== undefined) {
+      normalizedData.items = (data.items || []).map((item) =>
+        pickFields(item, allowedFields),
+      );
+    } else {
+      normalizedData.items = (data.items || []).map((item) => ({
+        name: item.name || "",
+        title: item.title || "",
+        description: item.description || "",
+        image: item.image || "",
+      }));
+    }
+
+    return { type, data: normalizedData };
+  });
 };
 
-// ─────────────────────────────────────────────────────────────────
-// Helper: ownership check — storeId based
-// ─────────────────────────────────────────────────────────────────
-const isOwnerOrAdmin = (req, product) => {
-  if (req.user.role === "admin") return true;
-  return product.storeId?.toString() === req.user.storeId?.toString();
-};
-
-// ─────────────────────────────────────────────────────────────────
-// Helper: build aggregation pipeline
-// ─────────────────────────────────────────────────────────────────
 const buildPipeline = ({
   productMatch,
   variantMatch,
@@ -103,6 +132,8 @@ const buildPipeline = ({
   limit,
   download,
 }) => {
+  const hasVariantFilter = Object.keys(variantMatch).length > 0;
+
   const pipeline = [
     { $match: productMatch },
     {
@@ -114,16 +145,6 @@ const buildPipeline = ({
       },
     },
     { $unwind: { path: "$category", preserveNullAndEmptyArrays: true } },
-    {
-      $lookup: {
-        from: "discounts",
-        localField: "discount_id",
-        foreignField: "_id",
-        as: "discount",
-      },
-    },
-    { $unwind: { path: "$discount", preserveNullAndEmptyArrays: true } },
-
     {
       $lookup: {
         from: "users",
@@ -141,7 +162,7 @@ const buildPipeline = ({
           {
             $match: {
               $expr: { $eq: ["$product_id", "$$productId"] },
-              ...variantMatch,
+              ...(hasVariantFilter ? variantMatch : {}),
             },
           },
           {
@@ -160,7 +181,6 @@ const buildPipeline = ({
               as: "type",
             },
           },
-
           {
             $addFields: {
               brand_id: { $arrayElemAt: ["$brand", 0] },
@@ -176,7 +196,7 @@ const buildPipeline = ({
           },
           {
             $lookup: {
-              from: "labels",
+              from: "productlabels",
               localField: "labels",
               foreignField: "_id",
               as: "labelsInfo",
@@ -186,8 +206,52 @@ const buildPipeline = ({
         as: "variants",
       },
     },
-    { $match: { "variants.0": { $exists: true } } },
-    { $sort: { createdAt: -1 } },
+    {
+      $lookup: {
+        from: "customerreviews",
+        let: { productId: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ["$product_id", "$$productId"] },
+              is_approved: true,
+            },
+          },
+          { $project: { rating: 1 } },
+        ],
+        as: "reviews",
+      },
+    },
+    {
+      $addFields: {
+        reviewStats: {
+          total: { $size: "$reviews" },
+          average: {
+            $cond: [
+              { $gt: [{ $size: "$reviews" }, 0] },
+              { $round: [{ $avg: "$reviews.rating" }, 1] },
+              0,
+            ],
+          },
+        },
+      },
+    },
+    {
+      $project: {
+        reviews: 0,
+      },
+    },
+
+    ...(hasVariantFilter
+      ? [{ $match: { "variants.0": { $exists: true } } }]
+      : []),
+
+    {
+      $sort: {
+        order: 1,
+        createdAt: -1,
+      },
+    },
   ];
 
   if (!download) {
@@ -197,9 +261,6 @@ const buildPipeline = ({
   return pipeline;
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// PUBLIC — Frontend mate (domain thhi storeId resolve)
-// ═══════════════════════════════════════════════════════════════════
 const getPublicProducts = async (req, res) => {
   try {
     let {
@@ -209,9 +270,7 @@ const getPublicProducts = async (req, res) => {
       isDownload = "false",
       categories,
       brands,
-
       types,
-
       minPrice,
       maxPrice,
     } = req.query;
@@ -220,16 +279,22 @@ const getPublicProducts = async (req, res) => {
     page = parseInt(page);
     limit = parseInt(limit);
 
-    const productMatch = { status: "active" };
-    if (search) productMatch.name = { $regex: search, $options: "i" };
+    const productMatch = {
+      status: "active",
+    };
 
-    if (!req.storeFilter || !req.storeFilter.storeId) {
-      return res.json({
-        success: true,
-        data: { products: [], total: 0, page, pages: 0 },
-      });
+    if (search) {
+      productMatch.name = {
+        $regex: search,
+        $options: "i",
+      };
     }
-    productMatch.storeId = new mongoose.Types.ObjectId(req.storeFilter.storeId);
+    if (search) {
+      productMatch.name = {
+        $regex: search,
+        $options: "i",
+      };
+    }
 
     if (categories) {
       const categoryArray = Array.isArray(categories)
@@ -307,40 +372,73 @@ const getPublicProducts = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("❌ getPublicProducts error:", err);
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
 const getProducts = async (req, res) => {
   try {
     let {
       page = 1,
-      limit = 50,
+      limit = 10,
       search = "",
       isDownload = "false",
       status,
+      categories,
+      brands,
+      types,
+      minPrice,
+      maxPrice,
     } = req.query;
 
     const download = isDownload.toString().toLowerCase() === "true";
     page = parseInt(page);
     limit = parseInt(limit);
 
-    const productMatch = { ...req.storeFilter };
-    if (search) productMatch.name = { $regex: search, $options: "i" };
-    if (status) productMatch.status = status;
+    const productMatch = {};
+
+    if (search && search.trim()) {
+      productMatch.name = { $regex: search.trim(), $options: "i" };
+    }
+
+    if (status) {
+      productMatch.status = status;
+    }
+
+    if (categories) {
+      const categoryArray = Array.isArray(categories)
+        ? categories
+        : String(categories).split(",");
+      productMatch.category_id = {
+        $in: categoryArray.map((id) => new mongoose.Types.ObjectId(id.trim())),
+      };
+    }
 
     const variantMatch = {};
 
-    const pipeline = buildPipeline({
-      productMatch,
-      variantMatch,
-      page,
-      limit,
-      download,
-    });
-    const products = await Product.aggregate(pipeline);
+    if (brands) {
+      const brandsArray = Array.isArray(brands)
+        ? brands
+        : String(brands).split(",");
+      variantMatch.brand_id = {
+        $in: brandsArray.map((id) => new mongoose.Types.ObjectId(id.trim())),
+      };
+    }
+
+    if (types) {
+      const typesArray = Array.isArray(types)
+        ? types
+        : String(types).split(",");
+      variantMatch.type_id = {
+        $in: typesArray.map((id) => new mongoose.Types.ObjectId(id.trim())),
+      };
+    }
+
+    if (minPrice || maxPrice) {
+      variantMatch.price = {};
+      if (minPrice) variantMatch.price.$gte = Number(minPrice);
+      if (maxPrice) variantMatch.price.$lte = Number(maxPrice);
+    }
 
     const countPipeline = [
       { $match: productMatch },
@@ -352,17 +450,31 @@ const getProducts = async (req, res) => {
             {
               $match: {
                 $expr: { $eq: ["$product_id", "$$productId"] },
+                ...(Object.keys(variantMatch).length ? variantMatch : {}),
               },
             },
           ],
           as: "variants",
         },
       },
-      { $match: { "variants.0": { $exists: true } } },
+      ...(Object.keys(variantMatch).length
+        ? [{ $match: { "variants.0": { $exists: true } } }]
+        : []),
       { $count: "total" },
     ];
+
     const countResult = await Product.aggregate(countPipeline);
     const totalCount = countResult[0]?.total || 0;
+
+    const pipeline = buildPipeline({
+      productMatch,
+      variantMatch,
+      page,
+      limit,
+      download,
+    });
+
+    const products = await Product.aggregate(pipeline);
 
     sendResponse(
       res,
@@ -376,20 +488,49 @@ const getProducts = async (req, res) => {
       "Products retrieved successfully",
     );
   } catch (err) {
-    console.error("❌ getProducts error:", err);
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// GET /products/public/:id — No auth needed
-// ═══════════════════════════════════════════════════════════════════
+// const getPublicProductById = async (req, res) => {
+//   try {
+//     const product = await Product.findById(req.params.id)
+//       .populate("category_id", "name")
+//       .lean();
+
+//     if (!product) return sendResponse(res, false, null, "Product not found");
+
+//     const variants = await ProductVariant.find({ product_id: product._id })
+//       .populate("brand_id", "name")
+//       .populate("type_id", "name")
+//       .lean();
+
+//     sendResponse(
+//       res,
+//       true,
+//       { ...product, variants },
+//       "Product retrieved successfully",
+//     );
+//   } catch (err) {
+//     sendResponse(res, false, null, err.message);
+//   }
+// };
+
 const getPublicProductById = async (req, res) => {
   try {
-    const product = await Product.findById(req.params.id)
-      .populate("category_id", "name")
-      .populate("discount_id")
-      .lean();
+    const { id } = req.params;
+
+    let product;
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      product = await Product.findById(id)
+        .populate("category_id", "name")
+        .lean();
+    }
+    if (!product) {
+      product = await Product.findOne({ slug: id })
+        .populate("category_id", "name")
+        .lean();
+    }
 
     if (!product) return sendResponse(res, false, null, "Product not found");
 
@@ -409,23 +550,13 @@ const getPublicProductById = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// GET /products/:id — Auth required
-// ═══════════════════════════════════════════════════════════════════
 const getProductById = async (req, res) => {
   try {
     const product = await Product.findById(req.params.id)
       .populate("category_id", "name")
-      .populate("discount_id")
       .lean();
 
     if (!product) return sendResponse(res, false, null, "Product not found");
-
-    if (req.user.role === "store_owner") {
-      if (!isOwnerOrAdmin(req, product)) {
-        return sendResponse(res, false, null, "Forbidden: Not your product");
-      }
-    }
 
     const variants = await ProductVariant.find({ product_id: product._id })
       .populate("brand_id", "name")
@@ -443,113 +574,47 @@ const getProductById = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// POST /products
-// ═══════════════════════════════════════════════════════════════════
 const createProduct = async (req, res) => {
   try {
     const {
       name,
+      tag,
       description,
       steps,
       category_id,
       status,
-      discount_id,
+      ishidden,
+      order,
       variants,
       sections,
     } = req.body;
 
-    let productImages = [];
+    let productImages = "";
 
-    if (req.files && req.files.length > 0) {
-      productImages = req.files[0] ? `/uploads/${req.files[0].filename}` : "";
+    if (req.file) {
+      productImages = `/uploads/${req.file.filename}`;
     } else if (req.body.images) {
       productImages = req.body.images;
     }
-    const storeId =
-      req.user.role === "admin" ? req.body.storeId || null : req.user.storeId;
 
     const product = new Product({
       name,
-      slug: slugify(name, { lower: true, strict: true }),
+      tag,
+      order: Number(order) || 0,
+      slug: slugify(name, {
+        lower: true,
+        strict: true,
+      }),
       description,
       steps,
       category_id: Array.isArray(category_id) ? category_id : [category_id],
-      discount_id: discount_id || null,
       status: status || "active",
+      ishidden,
       images: productImages,
-      createdBy: req.user._id,
-      storeId,
-
-      // sections: (typeof sections === "string"
-      //   ? JSON.parse(sections)
-      //   : Array.isArray(sections)
-      //     ? sections
-      //     : []
-      // ).map((section) => ({
-      //   ...section,
-
-      //   data: {
-      //     ...section.data,
-
-      //     status: section?.data?.status ?? true,
-
-      //     title: section?.data?.title || "",
-
-      //     description: section?.data?.description || "",
-
-      //     image: section?.data?.image || "",
-
-      //     questions: (section?.data?.questions || []).map((q) => ({
-      //       question: q.question || "",
-      //       answer: q.answer || "",
-      //       image: q.image || "",
-      //     })),
-
-      //     items: (section?.data?.items || []).map((item) => ({
-      //       name: item.name || "",
-
-      //       title: item.title || "",
-
-      //       description: item.description || "",
-
-      //       image: item.image || "",
-      //       beforeImage: item.beforeImage || "",
-      //       afterImage: item.afterImage || "",
-
-      //       usPoint: item.usPoint || "",
-
-      //       otherPoint: item.otherPoint || "",
-
-      //       product_id:
-      //         item.product_id &&
-      //         mongoose.Types.ObjectId.isValid(item.product_id)
-      //           ? item.product_id
-      //           : null,
-      //     })),
-
-      //     steps: (section?.data?.steps || []).map((step) => ({
-      //       ...step,
-      //       status: step?.status ?? true,
-
-      //       variants: (step.variants || []).map((variant) => ({
-      //         ...variant,
-      //         slug: variant.slug || "",
-      //         product_id:
-      //           variant.product_id &&
-      //           mongoose.Types.ObjectId.isValid(variant.product_id)
-      //             ? variant.product_id
-      //             : null,
-      //       })),
-      //     })),
-      //   },
-      // })),
-
       sections: normalizeSections(
         typeof sections === "string" ? JSON.parse(sections) : sections,
       ),
     });
-
     const savedProduct = await product.save();
 
     let savedVariants = [];
@@ -588,7 +653,6 @@ const createProduct = async (req, res) => {
       "Product created with variants successfully",
     );
   } catch (err) {
-    console.error("Error creating product:", err);
     sendResponse(res, false, null, err.message);
   }
 };
@@ -605,10 +669,6 @@ const updateProduct = async (req, res) => {
       return sendResponse(res, false, null, "Product not found");
     }
 
-    if (!isOwnerOrAdmin(req, product)) {
-      return sendResponse(res, false, null, "Forbidden: Not your product");
-    }
-
     let parsedSections = [];
 
     if (sections) {
@@ -617,9 +677,9 @@ const updateProduct = async (req, res) => {
     }
 
     product.name = productData.name || product.name;
-
+    product.tag = productData.tag || product.tag;
     product.description = productData.description || "";
-
+    product.order = Number(productData.order) || "";
     product.steps = productData.steps || "";
 
     product.category_id = Array.isArray(productData.category_id)
@@ -627,12 +687,13 @@ const updateProduct = async (req, res) => {
       : [productData.category_id];
 
     product.status = productData.status || product.status;
-
-    if (productData.images) {
+    product.ishidden = productData.ishidden ?? product.ishidden;
+    if (req.file) {
+      product.images = `/uploads/${req.file.filename}`;
+    } else if (productData.images) {
       product.images = productData.images;
     }
 
-  
     product.sections = normalizeSections(parsedSections);
     const updatedProduct = await product.save();
 
@@ -651,7 +712,7 @@ const updateProduct = async (req, res) => {
               ProductWidth: Number(v.ProductWidth),
               ProductLength: Number(v.ProductLength),
             },
-            { new: true },
+            { returnDocument: "after" },
           );
         } else {
           await new ProductVariant({
@@ -664,15 +725,10 @@ const updateProduct = async (req, res) => {
 
     sendResponse(res, true, updatedProduct, "Product updated successfully");
   } catch (err) {
-    console.error("UPDATE ERROR:", err);
-
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// PUT /products/:id/status
-// ═══════════════════════════════════════════════════════════════════
 const updateProductStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -684,33 +740,21 @@ const updateProductStatus = async (req, res) => {
 
     const product = await Product.findById(id);
     if (!product) return sendResponse(res, false, null, "Product not found");
-    if (!isOwnerOrAdmin(req, product)) {
-      return sendResponse(res, false, null, "Forbidden: Not your product");
-    }
-
     const updated = await Product.findByIdAndUpdate(
       id,
       { status },
-      { new: true },
+      { returnDocument: "after" },
     );
     sendResponse(res, true, updated, `Product status updated to ${status}`);
   } catch (err) {
-    console.error("❌ updateProductStatus error:", err);
     sendResponse(res, false, null, err.message);
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// DELETE /products/:id
-// ═══════════════════════════════════════════════════════════════════
 const deleteProduct = async (req, res) => {
   try {
     const product = await Product.findById(req.params.id);
     if (!product) return sendResponse(res, false, null, "Product not found");
-    if (!isOwnerOrAdmin(req, product)) {
-      return sendResponse(res, false, null, "Forbidden: Not your product");
-    }
-
     await Product.findByIdAndDelete(req.params.id);
     await ProductVariant.deleteMany({ product_id: req.params.id });
     sendResponse(
@@ -724,19 +768,14 @@ const deleteProduct = async (req, res) => {
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// POST /products/bulk-delete
-// ═══════════════════════════════════════════════════════════════════
 const bulkDeleteProducts = async (req, res) => {
   try {
     const { ids } = req.body;
     if (!Array.isArray(ids) || ids.length === 0)
       return sendResponse(res, false, null, "No IDs provided");
-
-    let deleteQuery = { _id: { $in: ids } };
-    if (req.user.role === "store_owner") {
-      deleteQuery.storeId = req.user.storeId;
-    }
+    const deleteQuery = {
+      _id: { $in: ids },
+    };
 
     const result = await Product.deleteMany(deleteQuery);
     await ProductVariant.deleteMany({ product_id: { $in: ids } });
@@ -746,6 +785,79 @@ const bulkDeleteProducts = async (req, res) => {
       { deletedCount: result.deletedCount },
       "Products and their variants deleted successfully",
     );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+const duplicateProduct = async (req, res) => {
+  try {
+    const original = await Product.findById(req.params.id).lean();
+    if (!original) return sendResponse(res, false, null, "Product not found");
+
+    const timestamp = Date.now();
+    const newSlug = `${original.slug}-copy-${timestamp}`;
+
+    const duplicatedProduct = new Product({
+      ...original,
+      _id: undefined,
+      __v: undefined,
+      slug: newSlug,
+      name: `${original.name} (Copy)`,
+      sections: normalizeSections(original.sections || []),
+      createdAt: undefined,
+      updatedAt: undefined,
+    });
+
+    const saved = await duplicatedProduct.save();
+
+    const originalVariants = await ProductVariant.find({
+      product_id: original._id,
+    }).lean();
+
+    let savedVariants = [];
+    if (originalVariants.length > 0) {
+      const variantDocs = originalVariants.map((v, idx) => ({
+        ...v,
+        _id: undefined,
+        __v: undefined,
+        product_id: saved._id,
+        sku: `${v.sku}-copy-${timestamp}`,
+        barcode: `${v.barcode}-copy`,
+        createdAt: undefined,
+        updatedAt: undefined,
+      }));
+      savedVariants = await ProductVariant.insertMany(variantDocs);
+    }
+
+    sendResponse(
+      res,
+      true,
+      { product: saved, variants: savedVariants },
+      "Product duplicated successfully",
+    );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+const reorderProducts = async (req, res) => {
+  try {
+    const { items } = req.body;
+
+    if (!Array.isArray(items) || items.length === 0)
+      return sendResponse(res, false, null, "No items provided");
+
+    const bulkOps = items.map((item) => ({
+      updateOne: {
+        filter: { _id: item._id },
+        update: { $set: { order: item.order } },
+      },
+    }));
+
+    await Product.bulkWrite(bulkOps);
+
+    sendResponse(res, true, null, "Order updated successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
@@ -761,4 +873,6 @@ module.exports = {
   deleteProduct,
   bulkDeleteProducts,
   updateProductStatus,
+  duplicateProduct,
+  reorderProducts,
 };

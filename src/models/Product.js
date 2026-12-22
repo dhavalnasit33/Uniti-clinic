@@ -8,7 +8,10 @@ const productSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-
+    tag: {
+      type: String,
+      default: "",
+    },
     description: {
       type: String,
       default: "",
@@ -29,7 +32,7 @@ const productSchema = new mongoose.Schema(
 
     images: {
       type: String,
-      default: "",
+      required: true,
     },
 
     slug: {
@@ -38,29 +41,19 @@ const productSchema = new mongoose.Schema(
       unique: true,
     },
 
-    discount_id: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Discount",
-      default: null,
-    },
-
     status: {
       type: String,
       enum: ["active", "inactive"],
       default: "active",
     },
-
-    storeId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Store",
-      default: null,
-      index: true,
+    ishidden: {
+      type: Boolean,
+      default: false,
     },
 
-    createdBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
+    order: {
+      type: Number,
+      default: null,
     },
 
     sections: [
@@ -80,6 +73,9 @@ const productSchema = new mongoose.Schema(
             type: String,
             default: "",
           },
+
+          usLabel: { type: String, default: "Us" }, 
+          othersLabel: { type: String, default: "Others" },
 
           description: {
             type: String,
@@ -156,6 +152,60 @@ const productSchema = new mongoose.Schema(
               },
 
               otherPoint: {
+                type: String,
+                default: "",
+              },
+
+              key: {
+                type: String,
+                default: "",
+              },
+              value: {
+                type: String,
+                default: "",
+              },
+              net_quantity: {
+                type: String,
+                default: "",
+              },
+              manufactured_by: {
+                type: String,
+                default: "",
+              },
+              country_origin: {
+                type: String,
+                default: "",
+              },
+              product_dimensions: {
+                type: String,
+                default: "",
+              },
+              best_before: {
+                type: String,
+                default: "",
+              },
+              marketed_by: {
+                type: String,
+                default: "",
+              },
+
+              reviewDescription: {
+                type: String,
+                default: "",
+              },
+              customerName: {
+                type: String,
+                default: "",
+              },
+              customerAge: {
+                type: String,
+                default: "",
+              },
+              verifiedReview: {
+                type: Boolean,
+                default: true,
+              },
+              stageLabel: {
                 type: String,
                 default: "",
               },
@@ -238,6 +288,6 @@ productSchema.pre("save", function (next) {
   }
 });
 
-productSchema.index({ name: 1, storeId: 1 }, { unique: true });
+productSchema.index({ name: 1 }, { unique: true });
 
 module.exports = mongoose.model("Product", productSchema);

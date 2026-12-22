@@ -1,23 +1,12 @@
-
 const slugify = require("slugify");
 const Category = require("../models/Category");
 const { sendResponse } = require("../utils/response");
-const { applyOwnershipFilter } = require("../middlewares/ownershipFilter");
 
 const getAllCategories = async (req, res) => {
   try {
-    if (!req.storeFilter || !req.storeFilter.storeId) {
-      return res.json({ success: true, data: [] });
-    }
-
-    const filter = {
-      status: "active",
-      storeId: req.storeFilter.storeId,
-    };
-
-    const categories = await Category.find(filter)
-      .select("_id name slug image_url parent_id status storeId")
-      .sort({ createdAt: -1 });
+    const categories = await Category.find({ status: "active" })
+      .select("_id name slug image_url parent_id status  order")
+      .sort({ order: 1 });
 
     res.json({ success: true, data: categories });
   } catch (err) {
@@ -33,7 +22,9 @@ const getCategories = async (req, res) => {
       search = "",
       isDownload = "false",
       status,
+      sort,
     } = req.query;
+
     const download = isDownload.toLowerCase() === "true";
 
     const query = {};
@@ -41,25 +32,53 @@ const getCategories = async (req, res) => {
     if (status && ["active", "inactive"].includes(status))
       query.status = status;
 
-    applyOwnershipFilter(req, query);
-
     if (download) {
       const categories = await Category.find(query)
-        .sort({ createdAt: -1 })
+        .sort(sortOption)
         .populate("parent_id", "name");
-      return sendResponse(res, true, { categories }, "All categories retrieved for download");
+      return sendResponse(
+        res,
+        true,
+        { categories },
+        "All categories retrieved for download",
+      );
     }
 
     page = parseInt(page);
     limit = parseInt(limit);
 
     const total = await Category.countDocuments(query);
-    const categories = await Category.find(query)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .sort({ createdAt: -1 });
 
-    sendResponse(res, true, { categories, total, page, pages: Math.ceil(total / limit) });
+    let sortOption = { createdAt: -1 };
+
+    if (sort === "asc") {
+      sortOption = {
+        order: 1,
+      };
+    }
+
+    if (sort === "desc") {
+      sortOption = {
+        order: -1,
+      };
+    }
+
+    // const categories = await Category.find(query)
+    //   .skip((page - 1) * limit)
+    //   .limit(limit)
+    //   .sort({ createdAt: -1 });
+
+    const categories = await Category.find(query)
+      .sort(sortOption)
+      .skip((page - 1) * limit)
+      .limit(limit);
+
+    sendResponse(res, true, {
+      categories,
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+    });
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
@@ -76,15 +95,14 @@ const getCategoryById = async (req, res) => {
 };
 
 const createCategory = async (req, res) => {
-  const { name, slug, image, status, description } = req.body;
+  const { name, slug, image, status, description, order } = req.body;
 
   if (!name)
-    return res.status(400).json({ success: false, message: "Name is required" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Name is required" });
 
   const image_url = req.file ? `/uploads/${req.file.filename}` : image || null;
-
-  const storeId =
-    req.user.role === "admin" ? req.body.storeId || null : req.user.storeId;
 
   const categoryData = {
     name,
@@ -93,7 +111,7 @@ const createCategory = async (req, res) => {
     description: description || "",
     status: status || "active",
     createdBy: req.user._id,
-    storeId,
+    order,
   };
 
   try {
@@ -118,12 +136,11 @@ const updateCategory = async (req, res) => {
     const updatedCategory = await Category.findByIdAndUpdate(
       req.params.id,
       updateData,
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!updatedCategory)
       return sendResponse(res, false, null, "Category not found");
-
     sendResponse(res, true, updatedCategory, "Category updated successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
@@ -138,7 +155,11 @@ const updateCategoryStatus = async (req, res) => {
     if (!["active", "inactive"].includes(status))
       return sendResponse(res, false, null, "Invalid status value");
 
-    const category = await Category.findByIdAndUpdate(id, { status }, { new: true });
+    const category = await Category.findByIdAndUpdate(
+      id,
+      { status },
+      { returnDocument: "after" },
+    );
     if (!category) return sendResponse(res, false, null, "Category not found");
 
     sendResponse(res, true, category, "Category status updated successfully");
@@ -165,7 +186,38 @@ const bulkDeleteCategories = async (req, res) => {
       return sendResponse(res, false, null, "No IDs provided");
 
     const result = await Category.deleteMany({ _id: { $in: ids } });
-    sendResponse(res, true, { deletedCount: result.deletedCount }, "Categories deleted successfully");
+    sendResponse(
+      res,
+      true,
+      { deletedCount: result.deletedCount },
+      "Categories deleted successfully",
+    );
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+
+
+
+const reorderCategories = async (req, res) => {
+  try {
+    const { items } = req.body; 
+    // items = [{ _id: "abc", order: 0 }, { _id: "xyz", order: 1 }, ...]
+
+    if (!Array.isArray(items) || items.length === 0)
+      return sendResponse(res, false, null, "No items provided");
+
+    const bulkOps = items.map((item) => ({
+      updateOne: {
+        filter: { _id: item._id },
+        update: { $set: { order: item.order } },
+      },
+    }));
+
+    await Category.bulkWrite(bulkOps);
+
+    sendResponse(res, true, null, "Order updated successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
@@ -176,6 +228,7 @@ module.exports = {
   getCategoryById,
   createCategory,
   updateCategory,
+  reorderCategories,
   deleteCategory,
   bulkDeleteCategories,
   getAllCategories,

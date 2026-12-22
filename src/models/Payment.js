@@ -5,17 +5,13 @@ const paymentSchema = new mongoose.Schema(
     order_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Order",
-      required: true,
+      required: false,
+      default: null,
     },
     user_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-    },
-    store_owner_id: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      default: null,
     },
     payment_method: {
       type: String,
@@ -23,7 +19,7 @@ const paymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "completed", "failed"],
+      enum: ["pending", "completed", "failed", "partial"],
       default: "pending",
     },
     transaction_id: {
@@ -49,6 +45,18 @@ const paymentSchema = new mongoose.Schema(
     payment_date: {
       type: Date,
       default: Date.now,
+    },
+    type: {
+      type: String,
+      enum: ["order", "wallet_recharge", "book_consultation"],
+      required: true,
+      default: "order",
+    },
+    booking_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Bookconsaltion",
+      required: false,
+      default: null,
     },
   },
   { timestamps: true },

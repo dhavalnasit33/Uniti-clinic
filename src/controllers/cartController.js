@@ -1,24 +1,27 @@
 const Cart = require("../models/Cart");
-const Product = require("../models/Product");
 const User = require("../models/User");
 const { sendResponse } = require("../utils/response");
 
+// ─── Helper ───────────────────────────────────────────────────────────
+const findCart = async (identifier) => {
+  if (identifier.user_id) return Cart.findOne({ user_id: identifier.user_id });
+  if (identifier.guest_id)
+    return Cart.findOne({ guest_id: identifier.guest_id });
+  return null;
+};
+
+// ─── GET ALL CARTS (admin only) ───────────────────────────────────────
 const getCarts = async (req, res) => {
   try {
     let { page = 1, limit = 10, search = "", isDownload = "false" } = req.query;
     const download = isDownload.toLowerCase() === "true";
-
     const userRole = req.user?.role;
-    const userId = req.user?._id;
 
-    let query = {};
-
-    if (userRole === "store_owner") {
-      query["items.store_owner_id"] = userId;
-    } else if (userRole === "admin") {
-    } else {
+    if (userRole !== "admin") {
       return sendResponse(res, false, null, "Forbidden: Insufficient role");
     }
+
+    let query = {};
 
     if (search) {
       const matchingUsers = await User.find({
@@ -27,41 +30,27 @@ const getCarts = async (req, res) => {
           { email: { $regex: search, $options: "i" } },
         ],
       }).select("_id");
-
       const userIds = matchingUsers.map((u) => u._id);
       query.user_id = { $in: userIds };
     }
 
     if (download) {
-      let carts = await Cart.find(query)
+      const carts = await Cart.find(query)
         .populate("user_id", "name email")
         .populate("items.product_id", "name image images")
         .populate(
           "items.variant_id",
           "price offerprice color size sku image images",
-        ) // ✅
+        )
         .sort({ createdAt: -1 });
-
-      if (userRole === "store_owner") {
-        carts = carts
-          .map((cart) => ({
-            ...cart.toObject(),
-            items: cart.items.filter(
-              (item) => item.store_owner_id?.toString() === userId.toString(),
-            ),
-          }))
-          .filter((cart) => cart.items.length > 0);
-      }
-
       return sendResponse(res, true, { carts }, "All carts for download");
     }
 
     page = parseInt(page);
     limit = parseInt(limit);
-
     const total = await Cart.countDocuments(query);
 
-    let carts = await Cart.find(query)
+    const carts = await Cart.find(query)
       .skip((page - 1) * limit)
       .limit(limit)
       .sort({ createdAt: -1 })
@@ -70,18 +59,7 @@ const getCarts = async (req, res) => {
       .populate(
         "items.variant_id",
         "price offerprice color size sku image images",
-      ); // ✅
-
-    if (userRole === "store_owner") {
-      carts = carts
-        .map((cart) => ({
-          ...cart.toObject(),
-          items: cart.items.filter(
-            (item) => item.store_owner_id?.toString() === userId.toString(),
-          ),
-        }))
-        .filter((cart) => cart.items.length > 0);
-    }
+      );
 
     sendResponse(res, true, {
       carts,
@@ -94,15 +72,14 @@ const getCarts = async (req, res) => {
   }
 };
 
+// ─── GET CART BY MONGO ID ─────────────────────────────────────────────
 const getCartById = async (req, res) => {
   try {
     const cart = await Cart.findById(req.params.id)
       .populate("user_id", "name email")
       .populate({
         path: "items.product_id",
-        select:
-          "name price offerprice image images discount_id createdBy category_id",
-        populate: { path: "discount_id", select: "type value" },
+        select: "name price offerprice image images category_id",
       })
       .populate(
         "items.variant_id",
@@ -116,21 +93,78 @@ const getCartById = async (req, res) => {
   }
 };
 
+// ─── GET CART BY guest_id OR user_id ─────────────────────────────────
+// const getCartByIdentifier = async (req, res) => {
+//   try {
+//     const { guest_id, user_id } = req.query;
+//     if (!guest_id && !user_id)
+//       return sendResponse(res, false, null, "Provide guest_id or user_id");
+
+//     const cart = await Cart.findOne(guest_id ? { guest_id } : { user_id })
+//       .populate({
+//         path: "items.product_id",
+//         select: "name price image images category_id",
+//       })
+//       .populate(
+//         "items.variant_id",
+//         "price offerprice color size sku image images",
+//       );
+
+//     if (!cart) return sendResponse(res, true, { items: [] }, "No cart found");
+//     sendResponse(res, true, cart, "Cart retrieved successfully");
+//   } catch (err) {
+//     sendResponse(res, false, null, err.message);
+//   }
+// };
+
+const getCartByIdentifier = async (req, res) => {
+  try {
+    const { user_id, guest_id } = req.query;
+
+    if (!user_id && !guest_id) {
+      return sendResponse(res, false, null, "user_id or guest_id required");
+    }
+
+    const query = user_id ? { user_id } : { guest_id };
+    const cart = await Cart.findOne(query).populate(
+      "items.product_id items.variant_id",
+    );
+
+    if (!cart) {
+      return sendResponse(res, true, null, "Cart not found");
+    }
+
+    return sendResponse(res, true, cart, "Cart fetched");
+  } catch (err) {
+    return sendResponse(res, false, null, err.message);
+  }
+};
+
+// ─── CREATE CART ──────────────────────────────────────────────────────
 const createCart = async (req, res) => {
   try {
-    const cart = new Cart(req.body);
-    const savedCart = await cart.save();
-    sendResponse(res, true, savedCart, "Cart created successfully");
+    const { user_id, guest_id } = req.body;
+    if (!user_id && !guest_id)
+      return sendResponse(res, false, null, "Provide user_id or guest_id");
+
+    const existing = await findCart({ user_id, guest_id });
+    if (existing)
+      return sendResponse(res, true, existing, "Cart already exists");
+
+    const cart = new Cart({
+      user_id: user_id || null,
+      guest_id: guest_id || null,
+    });
+    const saved = await cart.save();
+    sendResponse(res, true, saved, "Cart created successfully");
   } catch (err) {
     sendResponse(res, false, null, err.message);
   }
 };
 
+// ─── ADD ITEM TO CART ─────────────────────────────────────────────────
 const addCartItem = async (req, res) => {
   try {
-    // const { cart_id, product_id, variant_id, quantity, price, offerprice } =
-    //   req.body;
-
     const {
       cart_id,
       product_id,
@@ -144,98 +178,32 @@ const addCartItem = async (req, res) => {
     const cart = await Cart.findById(cart_id);
     if (!cart) return sendResponse(res, false, null, "Cart not found");
 
-    let store_owner_id = null;
-    try {
-      const product = await Product.findById(product_id).select("createdBy");
-      if (product?.createdBy) {
-        store_owner_id = product.createdBy;
-      }
-    } catch (e) {
-      console.error("store_owner_id resolve failed:", e.message);
-    }
-
-    // const existingItem = cart.items.find(
-    //   (item) => item.variant_id.toString() === variant_id,
-    // );
-
     const existingItem = cart.items.find(
       (item) =>
         item.variant_id.toString() === variant_id.toString() &&
         Number(item.pack_of) === Number(pack_of),
     );
 
-    // if (existingItem) {
-    //   existingItem.quantity += quantity;
-    //   if (!existingItem.store_owner_id && store_owner_id) {
-    //     existingItem.store_owner_id = store_owner_id;
-    //   }
-    // }
-    // if (existingItem) {
-    //   existingItem.quantity += quantity;
-
-    //   existingItem.price = price;
-    //   existingItem.original_price = original_price;
-    //   existingItem.pack_of = pack_of || 1;
-
-    //   if (!existingItem.store_owner_id && store_owner_id) {
-    //     existingItem.store_owner_id = store_owner_id;
-    //   }
-    // } else {
-    //   // cart.items.push({ product_id, variant_id, quantity, store_owner_id });
-    //   cart.items.push({
-    //     product_id,
-    //     variant_id,
-    //     quantity,
-    //     store_owner_id,
-
-    //     // selected pack save
-    //     price,
-    //     original_price,
-    //     pack_of: pack_of || 1,
-    //   });
-    // }
-
-    // await cart.save();
-
-    console.log("REQ BODY", req.body);
-
     if (existingItem) {
       existingItem.quantity += Number(quantity || 1);
-
       existingItem.price = Number(price || 0);
-
       existingItem.original_price = Number(original_price || 0);
-
       existingItem.pack_of = Number(pack_of || 1);
-
-      if (!existingItem.store_owner_id && store_owner_id) {
-        existingItem.store_owner_id = store_owner_id;
-      }
     } else {
       cart.items.push({
         product_id,
         variant_id,
         quantity: Number(quantity || 1),
-        store_owner_id,
-
         price: Number(price || 0),
-
         original_price: Number(original_price || 0),
-
         pack_of: Number(pack_of || 1),
       });
     }
 
     await cart.save();
 
-    console.log("CART AFTER SAVE", JSON.stringify(cart, null, 2));
-
     const populatedCart = await Cart.findById(cart._id)
-      .populate({
-        path: "items.product_id",
-        select: "name price image images discount_id createdBy",
-        populate: { path: "discount_id", select: "type value" },
-      })
+      .populate({ path: "items.product_id", select: "name price image images" })
       .populate(
         "items.variant_id",
         "color size sku price offerprice image images",
@@ -247,6 +215,7 @@ const addCartItem = async (req, res) => {
   }
 };
 
+// ─── UPDATE CART ITEM ─────────────────────────────────────────────────
 const updateCartItem = async (req, res) => {
   try {
     const { cart_id, item_id, quantity } = req.body;
@@ -266,6 +235,7 @@ const updateCartItem = async (req, res) => {
   }
 };
 
+// ─── DELETE CART ITEM ─────────────────────────────────────────────────
 const deleteCartItem = async (req, res) => {
   try {
     const { cart_id, item_id } = req.body;
@@ -277,11 +247,7 @@ const deleteCartItem = async (req, res) => {
     await cart.save();
 
     const populatedCart = await Cart.findById(cart._id)
-      .populate({
-        path: "items.product_id",
-        select: "name price image images discount_id",
-        populate: { path: "discount_id", select: "type value" },
-      })
+      .populate({ path: "items.product_id", select: "name price image images" })
       .populate(
         "items.variant_id",
         "color size sku price offerprice image images",
@@ -293,6 +259,7 @@ const deleteCartItem = async (req, res) => {
   }
 };
 
+// ─── DELETE ENTIRE CART ───────────────────────────────────────────────
 const deleteCart = async (req, res) => {
   try {
     const deletedCart = await Cart.findByIdAndDelete(req.params.id);
@@ -303,22 +270,20 @@ const deleteCart = async (req, res) => {
   }
 };
 
+// ─── BULK DELETE CART ITEMS ───────────────────────────────────────────
 const bulkDeleteCartItems = async (req, res) => {
   try {
     const { ids } = req.body;
-
-    if (!Array.isArray(ids) || ids.length === 0) {
+    if (!Array.isArray(ids) || ids.length === 0)
       return sendResponse(res, false, null, "No item IDs provided");
-    }
 
     const result = await Cart.updateMany(
       { "items._id": { $in: ids } },
       { $pull: { items: { _id: { $in: ids } } } },
     );
 
-    if (result.modifiedCount === 0) {
+    if (result.modifiedCount === 0)
       return sendResponse(res, false, null, "No matching cart items found");
-    }
 
     sendResponse(res, true, result, "Selected cart items deleted successfully");
   } catch (err) {
@@ -326,13 +291,74 @@ const bulkDeleteCartItems = async (req, res) => {
   }
 };
 
+// ─── MERGE GUEST CART → USER CART ────────────────────────────────────
+const mergeGuestCart = async (req, res) => {
+  try {
+    const { guest_id, user_id } = req.body;
+    if (!guest_id || !user_id)
+      return sendResponse(
+        res,
+        false,
+        null,
+        "Provide both guest_id and user_id",
+      );
+
+    const guestCart = await Cart.findOne({ guest_id });
+
+    if (!guestCart || guestCart.items.length === 0) {
+      let userCart = await Cart.findOne({ user_id });
+      if (!userCart) userCart = await Cart.create({ user_id });
+      return sendResponse(res, true, userCart, "No guest cart to merge");
+    }
+
+    let userCart = await Cart.findOne({ user_id });
+
+    if (!userCart) {
+      guestCart.user_id = user_id;
+      guestCart.guest_id = null;
+      await guestCart.save();
+      return sendResponse(res, true, guestCart, "Cart merged successfully");
+    }
+
+    for (const gItem of guestCart.items) {
+      const existing = userCart.items.find(
+        (i) =>
+          i.variant_id.toString() === gItem.variant_id.toString() &&
+          Number(i.pack_of) === Number(gItem.pack_of),
+      );
+      if (existing) {
+        existing.quantity += gItem.quantity;
+      } else {
+        userCart.items.push({ ...gItem.toObject(), _id: undefined });
+      }
+    }
+
+    await userCart.save();
+    await Cart.findByIdAndDelete(guestCart._id);
+
+    const populated = await Cart.findById(userCart._id)
+      .populate({ path: "items.product_id", select: "name price image images" })
+      .populate(
+        "items.variant_id",
+        "color size sku price offerprice image images",
+      );
+
+    sendResponse(res, true, populated, "Cart merged successfully");
+  } catch (err) {
+    sendResponse(res, false, null, err.message);
+  }
+};
+
+// ─── EXPORTS ──────────────────────────────────────────────────────────
 module.exports = {
   getCarts,
   getCartById,
+  getCartByIdentifier,
   createCart,
   addCartItem,
   updateCartItem,
   deleteCartItem,
   deleteCart,
   bulkDeleteCartItems,
+  mergeGuestCart,
 };

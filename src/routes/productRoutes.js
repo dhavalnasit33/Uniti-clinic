@@ -10,37 +10,35 @@ const {
   deleteProduct,
   bulkDeleteProducts,
   updateProductStatus,
+  reorderProducts,
 } = require("../controllers/productController");
 const {
   authMiddleware,
   authorizeMinRole,
 } = require("../middlewares/authMiddleware");
-const {
-  injectPublicStoreFilter,
-  injectOwnershipFilter,
-} = require("../middlewares/ownershipFilter");
 
 const upload = require("../middlewares/upload");
 
-router.get("/public", injectPublicStoreFilter, getPublicProducts);
+router.get("/public", getPublicProducts);
 router.get("/public/:id", getPublicProductById);
 router.use(authMiddleware);
-router.get("/", injectOwnershipFilter, getProducts);
-router.get("/:id", authorizeMinRole("store_owner"), getProductById);
+router.get("/", getProducts);
+router.put("/reorder/bulk", authorizeMinRole("admin"), reorderProducts);
+router.get("/:id", authorizeMinRole("admin"), getProductById);
 router.post(
   "/",
-  authorizeMinRole("store_owner"),
-   upload.single("image"),
+  authorizeMinRole("admin"),
+  upload.single("image"),
   createProduct,
 );
 router.put(
   "/:id",
-  authorizeMinRole("store_owner"),
-   upload.single("image"),
+  authorizeMinRole("admin"),
+  upload.single("image"),
   updateProduct,
 );
-router.put("/:id/status", authorizeMinRole("store_owner"), updateProductStatus);
-router.delete("/:id", authorizeMinRole("store_owner"), deleteProduct);
-router.post("/bulk-delete", authorizeMinRole("store_owner"), bulkDeleteProducts);
+router.put("/:id/status", authorizeMinRole("admin"), updateProductStatus);
+router.delete("/:id", authorizeMinRole("admin"), deleteProduct);
+router.post("/bulk-delete", authorizeMinRole("admin"), bulkDeleteProducts);
 
 module.exports = router;

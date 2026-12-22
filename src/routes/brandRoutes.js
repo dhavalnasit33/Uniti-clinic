@@ -18,34 +18,29 @@ const {
   authorizeMinRole,
 } = require("../middlewares/authMiddleware");
 
-const {
-  injectPublicStoreFilter, 
-  injectOwnershipFilter,
-} = require("../middlewares/ownershipFilter");
-
 const upload = require("../middlewares/upload");
 
-router.get("/public", injectPublicStoreFilter, getPublicBrands);
+router.get("/public", getPublicBrands);
 
 router.use(authMiddleware);
 
-router.get("/", injectOwnershipFilter, getBrands);
+router.get("/", getBrands);
 
-router.get("/:id",authorizeMinRole("store_owner"), getBrandById);
+router.get("/:id",authorizeMinRole("admin"), getBrandById);
 router.post(
   "/",
-  authorizeMinRole("store_owner"),
+  authorizeMinRole("admin"),
   upload.single("image"),
   createBrand,
 );
 router.put(
   "/:id",
-  authorizeMinRole("store_owner"),
+  authorizeMinRole("admin"),
   upload.single("image"),
   updateBrand,
 );
-router.put("/:id/status", authorizeMinRole("store_owner"), updateBrandStatus);
-router.delete("/:id", authorizeMinRole("store_owner"), deleteBrand);
-router.post("/bulk-delete", authorizeMinRole("store_owner"), bulkDeleteBrands);
+router.put("/:id/status", authorizeMinRole("admin"), updateBrandStatus);
+router.delete("/:id", authorizeMinRole("admin"), deleteBrand);
+router.post("/bulk-delete", authorizeMinRole("admin"), bulkDeleteBrands);
 
 module.exports = router;

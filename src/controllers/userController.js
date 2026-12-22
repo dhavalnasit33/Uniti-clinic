@@ -5,26 +5,24 @@ const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
 
+const Order = require("../models/Order");
+const OrderItem = require("../models/OrderItem");
+const Coupon = require("../models/Coupon");
+const Wallet = require("../models/Wallet");
+const Wishlist = require("../models/Wishlist");
+const Cart = require("../models/Cart");
+const PageVisit = require("../models/PageVisit");
+
 const deleteOldProfilePicture = (filename) => {
   if (!filename || filename.startsWith("http")) return;
-
-  // const filePath = path.join(__dirname, "../uploads", filename);
-
   const safeFilename = path.basename(filename);
   const filePath = path.join(__dirname, "../uploads", safeFilename);
 
   if (fs.existsSync(filePath)) {
     fs.unlink(filePath, (err) => {
-      if (err) console.error("[Upload] Error:", err.message);
+      if (err) ("[Upload] Error:", err.message);
     });
   }
-
-  // if (fs.existsSync(filePath)) {
-  //   fs.unlink(filePath, (err) => {
-  //     if (err)
-  //       console.error("[Upload] Failed to delete old image:", err.message);
-  //   });
-  // }
 };
 
 const getUsers = async (req, res) => {
@@ -36,6 +34,7 @@ const getUsers = async (req, res) => {
       isDownload = "false",
       is_active,
       role: roleFilter,
+      authProvider,
     } = req.query;
     const download = isDownload.toLowerCase() === "true";
     const loggedInUser = req.user;
@@ -47,11 +46,8 @@ const getUsers = async (req, res) => {
 
     if (loggedInUser.role === "admin") {
       if (roleFilter) baseQuery.role = roleFilter;
-    } else if (loggedInUser.role === "store_owner") {
-      if (!loggedInUser.storeId)
-        return sendResponse(res, false, null, "Store not found for this owner");
-      baseQuery.storeId = loggedInUser.storeId;
-      baseQuery.role = "store_user";
+    } else if (loggedInUser.role === "user") {
+      baseQuery.role = "user";
     } else {
       return sendResponse(res, false, null, "Access denied: Unauthorized role");
     }
@@ -65,6 +61,11 @@ const getUsers = async (req, res) => {
 
     if (is_active === "true") baseQuery.is_active = true;
     else if (is_active === "false") baseQuery.is_active = false;
+
+    const validProviders = ["email", "phone", "google"];
+    if (authProvider && validProviders.includes(authProvider)) {
+      baseQuery.authProvider = authProvider;
+    }
 
     if (download) {
       const users = await User.find(baseQuery)
@@ -128,9 +129,9 @@ const createUser = async (req, res) => {
       name,
       email,
       password,
-      role = "store_user",
+      role = "user",
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
       domain,
@@ -141,19 +142,7 @@ const createUser = async (req, res) => {
     let resolvedStoreId = bodyStoreId || null;
     let storeDomain = domain || "";
 
-    // if (!resolvedStoreId && domain) {
-    //   const store = await Store.findOne({
-    //     domain: domain.toLowerCase().trim(),
-
-    //   });
-    //   if (store) {
-    //     resolvedStoreId = store._id;
-    //     storeDomain = store.domain;
-    //   }
-    // }
-
     if (!resolvedStoreId && domain) {
-      // સુરક્ષા માટે: પહેલા ખાતરી કરો કે domain એક સ્ટ્રિંગ જ છે
       const safeDomain =
         typeof domain === "string"
           ? domain.toLowerCase().trim()
@@ -169,7 +158,7 @@ const createUser = async (req, res) => {
       }
     }
 
-    if (!resolvedStoreId && req.user?.role === "store_owner") {
+    if (!resolvedStoreId && req.user?.role === "user") {
       resolvedStoreId = req.user.storeId;
       if (!storeDomain) {
         const store = await Store.findById(resolvedStoreId).select("domain");
@@ -177,37 +166,22 @@ const createUser = async (req, res) => {
       }
     }
 
-    if (role === "store_user" && !resolvedStoreId)
-      return sendResponse(
-        res,
-        false,
-        null,
-        "storeId or domain is required for store_user",
-      );
+    const exists = await User.findOne({ email });
 
-    if (resolvedStoreId) {
-      const exists = await User.findOne({ email, storeId: resolvedStoreId });
-      if (exists)
-        return sendResponse(
-          res,
-          false,
-          null,
-          "A user with this email is already registered in this store",
-        );
+    if (exists) {
+      return sendResponse(res, false, null, "Email already exists");
     }
 
     const newUser = await User.create({
       name,
       email,
-      password: password || "Temp1234!",
-      role,
+      password: password,
+      role: role,
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
       profile_picture,
-      domain: storeDomain,
-      storeId: resolvedStoreId,
     });
 
     return sendResponse(
@@ -245,7 +219,7 @@ const updateUser = async (req, res) => {
       password,
       role,
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
     } = req.body;
@@ -254,7 +228,6 @@ const updateUser = async (req, res) => {
     if (email && email !== existingUser.email) {
       const dup = await User.findOne({
         email,
-        storeId: existingUser.storeId,
         _id: { $ne: userId },
       });
       if (dup)
@@ -270,7 +243,7 @@ const updateUser = async (req, res) => {
       name,
       email,
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
     };
@@ -286,8 +259,9 @@ const updateUser = async (req, res) => {
     if (role && req.user.role === "admin") updateData.role = role;
 
     const updatedUser = await User.findByIdAndUpdate(userId, updateData, {
-      new: true,
+      returnDocument: "after",
     }).select("-password");
+
     return sendResponse(
       res,
       true,
@@ -417,7 +391,7 @@ const updateOwnProfile = async (req, res) => {
       name,
       email,
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
       password,
@@ -427,7 +401,7 @@ const updateOwnProfile = async (req, res) => {
       name,
       email,
       mobile_number,
-      address,
+      addresses,
       gender,
       date_of_birth,
     };
@@ -457,7 +431,7 @@ const updateOwnProfile = async (req, res) => {
     }
 
     const updatedUser = await User.findByIdAndUpdate(req.user._id, updateData, {
-      new: true,
+      returnDocument: "after",
     }).select("-password");
     return sendResponse(
       res,
@@ -491,6 +465,415 @@ const deleteOwnProfile = async (req, res) => {
   }
 };
 
+const getUserTracking = async (req, res) => {
+  try {
+    const userId = req.params.id;
+    const user = await User.findById(userId).select("-password");
+    if (!user) return sendResponse(res, false, null, "User not found");
+
+    const orders = await Order.find({ user_id: userId }).sort({
+      createdAt: -1,
+    });
+
+    const totalOrders = orders.length;
+    const validOrders = orders.filter(
+      (o) => !["cancelled", "returned"].includes(o.status),
+    );
+    const totalSpending = validOrders.reduce(
+      (sum, o) => sum + (o.total_price || 0),
+      0,
+    );
+    const avgOrderValue =
+      validOrders.length > 0 ? totalSpending / validOrders.length : 0;
+    const lastOrderDate = orders[0]?.createdAt || null;
+    const cancelledOrders = orders.filter(
+      (o) => o.status === "cancelled",
+    ).length;
+    const returnedOrders = orders.filter((o) => o.status === "returned").length;
+    const refundedOrders = orders.filter(
+      (o) => o.payment_status === "refunded",
+    ).length;
+
+    const paymentCounts = {};
+    orders.forEach((o) => {
+      const m = o.payment_method || "Unknown";
+      paymentCounts[m] = (paymentCounts[m] || 0) + 1;
+    });
+    const preferredPaymentMethod =
+      Object.entries(paymentCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    const couponsUsed = orders.filter((o) => o.coupon_id).length;
+    let couponCodesUsed = [];
+    try {
+      couponCodesUsed = await Coupon.find({
+        "user_usage.user_id": userId,
+      }).select("code discount_type discount_value");
+    } catch (e) {
+      couponCodesUsed = [];
+    }
+
+    let walletBalance = 0;
+    let walletTransactions = [];
+
+    try {
+      const wallet = await Wallet.findOne({ userId });
+
+      if (wallet) {
+        walletBalance = wallet.balance || 0;
+
+        walletTransactions = (wallet.transactions || [])
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+          .slice(0, 20)
+          .map((t) => ({
+            type: t.type,
+            amount: t.points,
+            description: t.reason,
+            transaction_id: t.transaction_id,
+            orderId: t.orderId,
+            date: t.createdAt,
+          }));
+      }
+    } catch (err) {
+      walletBalance = 0;
+      walletTransactions = [];
+    }
+    let wishlist = [];
+    try {
+      const wl = await Wishlist.findOne({ user_id: userId }).populate(
+        "items.product_id",
+        "name",
+      );
+      wishlist = wl?.items || [];
+    } catch (e) {
+      wishlist = [];
+    }
+
+    let cartItems = [];
+    try {
+      const cart = await Cart.findOne({ user_id: userId }).populate(
+        "items.product_id",
+        "name",
+      );
+      cartItems = cart?.items || [];
+    } catch (e) {
+      cartItems = [];
+    }
+
+    const orderTimeline = orders.slice(0, 10).map((o) => ({
+      order_number: o.order_number,
+      status: o.status,
+      amount: o.total_price,
+      date: o.createdAt,
+    }));
+
+    const daysSinceJoin =
+      (Date.now() - new Date(user.createdAt).getTime()) / 86400000;
+    const daysSinceLastOrder = lastOrderDate
+      ? (Date.now() - new Date(lastOrderDate).getTime()) / 86400000
+      : null;
+
+    const tags = [];
+    if (daysSinceJoin <= 7) tags.push("New User");
+    if (totalOrders === 0) tags.push("No Purchase Yet");
+    else if (totalOrders === 1) tags.push("First-time Buyer");
+    else if (totalOrders >= 5) tags.push("Repeat Customer");
+    if (totalSpending >= 10000) tags.push("High Spender");
+    if (daysSinceLastOrder !== null && daysSinceLastOrder >= 60)
+      tags.push("At Risk");
+    if (!user.is_active) tags.push("Inactive");
+    if (cartItems.length > 0 && totalOrders === 0) tags.push("Abandoned Cart");
+    if (couponsUsed > 0) tags.push("Coupon User");
+
+    const allOrderItems = await OrderItem.find({
+      order_id: { $in: orders.map((o) => o._id) },
+    }).populate("product_id", "name category_id");
+
+    const totalItemsPurchased = allOrderItems.reduce(
+      (sum, item) => sum + (item.quantity || 0),
+      0,
+    );
+
+    const avgItemsPerOrder =
+      totalOrders > 0 ? totalItemsPurchased / totalOrders : 0;
+
+    const productFrequency = {};
+    allOrderItems.forEach((item) => {
+      const name = item.product_id?.name || "Unknown Product";
+      productFrequency[name] =
+        (productFrequency[name] || 0) + (item.quantity || 0);
+    });
+    const mostPurchasedProduct =
+      Object.entries(productFrequency).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+      null;
+
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayFrequency = {};
+    orders.forEach((o) => {
+      const day = dayNames[new Date(o.createdAt).getDay()];
+      dayFrequency[day] = (dayFrequency[day] || 0) + 1;
+    });
+    const preferredShoppingDay =
+      Object.entries(dayFrequency).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    const getTimeSlot = (hour) => {
+      if (hour >= 5 && hour < 12) return "Morning";
+      if (hour >= 12 && hour < 17) return "Afternoon";
+      if (hour >= 17 && hour < 21) return "Evening";
+      return "Night";
+    };
+
+    const timeFrequency = {};
+
+    orders.forEach((o) => {
+      const hour = Number(
+        new Intl.DateTimeFormat("en-IN", {
+          hour: "numeric",
+          hour12: false,
+          timeZone: "Asia/Kolkata",
+        }).format(new Date(o.createdAt)),
+      );
+
+      const slot = getTimeSlot(hour);
+
+      timeFrequency[slot] = (timeFrequency[slot] || 0) + 1;
+    });
+
+    const preferredShoppingTime =
+      Object.entries(timeFrequency).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    const accountAgeMonths = Math.max(daysSinceJoin / 30, 1);
+    const purchaseFrequency = (totalOrders / accountAgeMonths).toFixed(1);
+
+    const cartAbandoned = cartItems.length > 0 && totalOrders === 0;
+
+    const shoppingBehavior = {
+      totalItemsPurchased,
+      avgItemsPerOrder: Number(avgItemsPerOrder.toFixed(1)),
+      mostPurchasedProduct,
+      preferredShoppingDay,
+      preferredShoppingTime,
+      purchaseFrequency: Number(purchaseFrequency),
+      cartAbandoned,
+    };
+
+    const daysSinceLastLogin = user.lastLogin
+      ? (Date.now() - new Date(user.lastLogin).getTime()) / 86400000
+      : null;
+
+    const accountAgeMonthsForEngagement = Math.max(daysSinceJoin / 30, 1);
+    const loginFrequency = Number(
+      ((user.loginCount || 0) / accountAgeMonthsForEngagement).toFixed(1),
+    );
+
+    const loginHistoryList = user.loginHistory || [];
+    const recentLogins30d = loginHistoryList.filter((h) => {
+      const days = (Date.now() - new Date(h.loggedInAt).getTime()) / 86400000;
+      return days <= 30;
+    }).length;
+
+    const wishlistCount = wishlist?.length || 0;
+    const cartCount = cartItems?.length || 0;
+
+    let engagementScore = 0;
+    const engagementSignals = [];
+
+    if (daysSinceLastLogin !== null && daysSinceLastLogin <= 7) {
+      engagementScore += 30;
+      engagementSignals.push("Logged in within last 7 days");
+    } else if (daysSinceLastLogin !== null && daysSinceLastLogin <= 30) {
+      engagementScore += 15;
+      engagementSignals.push("Logged in within last 30 days");
+    }
+
+    if (loginFrequency >= 4) {
+      engagementScore += 25;
+      engagementSignals.push("Frequent logins (4+/month)");
+    } else if (loginFrequency >= 1) {
+      engagementScore += 10;
+      engagementSignals.push("Occasional logins");
+    }
+
+    if (wishlistCount > 0) {
+      engagementScore += 15;
+      engagementSignals.push("Active wishlist usage");
+    }
+
+    if (cartCount > 0) {
+      engagementScore += 15;
+      engagementSignals.push("Items currently in cart");
+    }
+
+    if (daysSinceLastOrder !== null && daysSinceLastOrder <= 30) {
+      engagementScore += 15;
+      engagementSignals.push("Ordered within last 30 days");
+    }
+
+    let engagementLevel = "Dormant";
+    if (engagementScore >= 60) engagementLevel = "Active";
+    else if (engagementScore >= 30) engagementLevel = "Moderate";
+
+    const engagement = {
+      daysSinceLastLogin:
+        daysSinceLastLogin !== null ? Math.floor(daysSinceLastLogin) : null,
+      loginFrequency,
+      recentLogins30d,
+      wishlistCount,
+      cartCount,
+      daysSinceLastOrder:
+        daysSinceLastOrder !== null ? Math.floor(daysSinceLastOrder) : null,
+      engagementScore: Math.min(engagementScore, 100),
+      engagementLevel,
+      signals: engagementSignals,
+    };
+
+    const deviceTracking = {
+      loginCount: user.loginCount || 0,
+      lastLogin: user.lastLogin || null,
+      lastDevice: user.lastDevice || null,
+      loginHistory: user.loginHistory || [],
+    };
+
+    const purchaseAnalyticsData = {
+      totalOrders,
+      totalSpending,
+      avgOrderValue,
+      lastOrderDate,
+      preferredPaymentMethod,
+      cancelledOrders,
+      returnedOrders,
+      refundedOrders,
+    };
+
+    const couponWalletData = {
+      couponsUsed,
+      couponCodesUsed,
+      walletBalance,
+      walletTransactions,
+    };
+
+    const pageVisits = await PageVisit.find({ user_id: userId })
+      .sort({ visited_at: -1 })
+      .limit(200);
+   
+      const totalPageViews = pageVisits.length;
+
+    const pageFrequency = {};
+    pageVisits.forEach((v) => {
+      const label = v.page_title || v.page_url;
+      pageFrequency[label] = (pageFrequency[label] || 0) + 1;
+    });
+    const mostVisitedPage =
+      Object.entries(pageFrequency).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    const uniquePagesCount = new Set(pageVisits.map((v) => v.page_url)).size;
+
+    const lastVisit = pageVisits[0] || null;
+
+    const recentPageHistory = pageVisits.slice(0, 10).map((v) => ({
+      page_title: v.page_title || v.page_url,
+      page_url: v.page_url,
+      visited_at: v.visited_at,
+      device_type: v.device?.type || null,
+    }));
+
+    const pageVisitHistory = {
+      totalPageViews,
+      uniquePagesCount,
+      mostVisitedPage,
+      lastVisitedPage: lastVisit
+        ? {
+            page_title: lastVisit.page_title || lastVisit.page_url,
+            visited_at: lastVisit.visited_at,
+          }
+        : null,
+      recentPageHistory,
+    };
+
+    function calculateRiskScore(
+      purchaseAnalytics,
+      deviceTracking,
+      couponWallet,
+    ) {
+      let score = 0;
+      const flags = [];
+
+      const { totalOrders, cancelledOrders, returnedOrders } =
+        purchaseAnalytics;
+
+      if (totalOrders > 0) {
+        const cancelRate = cancelledOrders / totalOrders;
+        const returnRate = returnedOrders / totalOrders;
+
+        if (cancelRate > 0.3) {
+          score += 25;
+          flags.push("High cancellation rate");
+        }
+        if (returnRate > 0.3) {
+          score += 20;
+          flags.push("High return rate");
+        }
+      }
+
+      const loginHistory = deviceTracking?.loginHistory || [];
+      const uniqueIps = new Set(loginHistory.map((h) => h.ip)).size;
+      if (uniqueIps > 3) {
+        score += 15;
+        flags.push("Multiple IP addresses");
+      }
+
+      const uniqueCities = new Set(loginHistory.map((h) => h.city)).size;
+      if (uniqueCities > 2) {
+        score += 15;
+        flags.push("Multiple locations");
+      }
+
+      if (couponWallet?.couponsUsed > 5 && totalOrders < 3) {
+        score += 20;
+        flags.push("Coupon abuse pattern");
+      }
+
+      let level = "Low";
+      if (score >= 60) level = "High";
+      else if (score >= 30) level = "Medium";
+
+      return { score: Math.min(score, 100), level, flags };
+    }
+
+    const riskAssessment = calculateRiskScore(
+      purchaseAnalyticsData,
+      deviceTracking,
+      couponWalletData,
+    );
+
+    return sendResponse(
+      res,
+      true,
+      {
+        user,
+        purchaseAnalytics: purchaseAnalyticsData,
+        couponWallet: couponWalletData,
+        wishlist,
+        cart: cartItems,
+        orderTimeline,
+        tags,
+        deviceTracking,
+        riskAssessment,
+        shoppingBehavior,
+        engagement,
+        pageVisitHistory,
+      },
+      "User tracking data retrieved successfully",
+    );
+  } catch (err) {
+    return sendResponse(
+      res,
+      false,
+      null,
+      "Failed to retrieve user tracking: " + err.message,
+    );
+  }
+};
+
 module.exports = {
   getUsers,
   getUserById,
@@ -502,4 +885,5 @@ module.exports = {
   updateOwnProfile,
   deleteOwnProfile,
   updateUserStatus,
+  getUserTracking,
 };

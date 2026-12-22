@@ -9,6 +9,26 @@ const orderSchema = new mongoose.Schema(
     },
     total_price: { type: Number, required: true },
 
+    is_gift: { type: Boolean, default: false },
+
+    shipping_charge: {
+      type: Number,
+      default: 0,
+    },
+
+    coupon_discount: {
+      type: Number,
+      default: 0,
+    },
+
+    subtotal: {
+      type: Number,
+      default: 0,
+    },
+    advance_amount: {
+      type: Number,
+      default: 0,
+    },
     status: {
       type: String,
       enum: [
@@ -42,18 +62,12 @@ const orderSchema = new mongoose.Schema(
       ref: "Coupon",
       required: false,
     },
-    discount_id: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Discount",
-      default: null,
-    },
 
     order_number: { type: String, unique: true },
 
     payment_method: {
       type: String,
-      enum: ["COD", "Online"],
-      default: "COD",
+      enum: ["COD", "Online", "Wallet", "partial_cod"],
     },
     payment_status: {
       type: String,
@@ -61,6 +75,7 @@ const orderSchema = new mongoose.Schema(
       default: "pending",
     },
     transaction_id: { type: String, default: "" },
+    merchant_transaction_id: { type: String, default: "" },
 
     admin_note: { type: String, default: "" },
     cancel_reason: { type: String, default: "" },
@@ -74,7 +89,15 @@ const orderSchema = new mongoose.Schema(
     courier: {
       partner: {
         type: String,
-        enum: ["Delhivery", "Blue Dart", "DTDC", "Shiprocket", "Custom", ""],
+        enum: [
+          "ithink",
+          "Delhivery",
+          "Blue Dart",
+          "DTDC",
+          "Shiprocket",
+          "Custom",
+          "",
+        ],
         default: "",
       },
       name: { type: String, default: "" },
@@ -83,8 +106,9 @@ const orderSchema = new mongoose.Schema(
       pickup_date: { type: Date },
       dispatched_at: { type: Date },
       delivered_at: { type: Date },
+      last_status: { type: String, default: "" },
+      last_updated: { type: Date },
     },
-
     status_history: [
       {
         status: String,
@@ -93,12 +117,20 @@ const orderSchema = new mongoose.Schema(
         note: { type: String, default: "" },
       },
     ],
-    store_owner_id: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Store",
-    },
 
     invoice_generated: { type: Boolean, default: false },
+    return_status: {
+      type: String,
+      enum: ["none", "requested", "approved", "rejected"],
+      default: "none",
+    },
+    return_reason: { type: String, default: "" },
+    return_requested_at: { type: Date, default: null },
+    return_decided_at: { type: Date, default: null },
+    shipment_weight: { type: Number, default: 0 },
+    shipment_length: { type: Number, default: 0 },
+    shipment_width: { type: Number, default: 0 },
+    shipment_height: { type: Number, default: 0 },
   },
   { timestamps: true },
 );
